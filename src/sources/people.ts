@@ -79,17 +79,31 @@ export async function collectFounders(ctx: Ctx): Promise<void> {
 
   const sc = ctx.sc;
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const verifiedLinkedIn = new Set<string>();
+  const countryHint = found.countryHint;
   if (sc) {
-    const [li, snip] = await Promise.all([
+    const queries = [
+      target.domain ? sc.get<any>("/v1/google/search", { query: `"${target.domain}" (founder OR co-founder OR CEO) site:linkedin.com/in` }).catch(() => null) : Promise.resolve(null),
+      countryHint ? sc.get<any>("/v1/google/search", { query: `"${brand}" "${countryHint}" (founder OR co-founder OR CEO) site:linkedin.com/in` }).catch(() => null) : Promise.resolve(null),
       sc.get<any>("/v1/google/search", { query: `"${brand}" (founder OR co-founder OR CEO) site:linkedin.com/in` }).catch(() => null),
       sc.get<any>("/v1/google/search", { query: `"${brand}" founders "founded by"` }).catch(() => null),
-    ]);
-    for (const r of (li?.results ?? []) as any[]) {
-      if (!/linkedin\.com\/in\//.test(r.url) || !(founderOf(String(r.title), brand) || founderOf(String(r.description), brand))) continue;
-      const parts = String(r.title).split(/\s[-–|]\s/);
-      const role = parts.slice(1).find(p => FOUNDER.test(p));
-      found.founderHints.push({ name: clip(parts[0], 60), role: clip(role, 60) || "Founder", source: "linkedin_search", linkedin: String(r.url).split("?")[0], url: String(r.url).split("?")[0] });
-    }
+    ];
+    const [liDomain, liCountry, li, snip] = await Promise.all(queries);
+    const pushLinkedInHits = (res: any, markVerified: boolean) => {
+      for (const r of (res?.results ?? []) as any[]) {
+        const snippet = `${r.title ?? ""} ${r.description ?? ""}`;
+        if (!/linkedin\.com\/in\//.test(r.url) || !(founderOf(String(r.title), brand) || founderOf(String(r.description), brand))) continue;
+        const liUrl = String(r.url).split("?")[0]!;
+        if (markVerified || (target.domain && snippet.toLowerCase().includes(target.domain.toLowerCase()))) verifiedLinkedIn.add(liUrl);
+        if (countryHint && snippet.toLowerCase().includes(countryHint.toLowerCase())) verifiedLinkedIn.add(liUrl);
+        const parts = String(r.title).split(/\s[-–|]\s/);
+        const role = parts.slice(1).find(p => FOUNDER.test(p));
+        found.founderHints.push({ name: clip(parts[0], 60), role: clip(role, 60) || "Founder", source: "linkedin_search", linkedin: liUrl, url: liUrl });
+      }
+    };
+    pushLinkedInHits(liDomain, true);
+    pushLinkedInHits(liCountry, true);
+    pushLinkedInHits(li, false);
     for (const r of (snip?.results ?? []) as any[]) {
       const text = `${r.title}. ${r.description}`;
       if (!norm(text).includes(norm(brand))) continue;
@@ -107,10 +121,36 @@ export async function collectFounders(ctx: Ctx): Promise<void> {
       const r = await sc.get<any>("/v1/google/search", { query: `"${f.name}" "${brand}" site:linkedin.com/in` }).catch(() => null);
       f.linkedin = ((r?.results ?? []) as any[]).map(x => String(x.url).split("?")[0]!).find(u => /linkedin\.com\/in\//.test(u));
     }
-    for (const f of founders.filter(f => f.linkedin).slice(0, 3)) {
+    const rejectedLinkedIn = new Set<string>();
+    const companySlug = found.socials.linkedin?.toLowerCase();
+    for (const f of founders.filter(f => f.linkedin).slice(0, 4)) {
       if (!sc.can(3)) break;
       const p = await sc.get<any>("/v1/linkedin/profile", { url: f.linkedin }).catch(() => null);
       if (!p) continue;
+      const profileBlob = JSON.stringify({
+        headline: p.headline,
+        about: p.about,
+        location: p.location,
+        experience: p.experience ?? p.positions,
+        current: p.current_company,
+      }).toLowerCase();
+      const mentionsDomain = Boolean(target.domain && profileBlob.includes(target.domain.toLowerCase()));
+      const mentionsCompanySlug = Boolean(companySlug && profileBlob.includes(`/company/${companySlug}`));
+      const otherBrandSlug = profileBlob.match(/linkedin\.com\/company\/([a-z0-9._-]+)/i)?.[1]?.toLowerCase();
+      const strongSiteOrWiki = f.sources.some(s => s === "wikidata" || s === "jsonld" || s === "site_link");
+      if (!strongSiteOrWiki && companySlug && otherBrandSlug && otherBrandSlug !== companySlug && !mentionsCompanySlug && !mentionsDomain) {
+        rejectedLinkedIn.add(f.linkedin!);
+        continue;
+      }
+      if (!strongSiteOrWiki && countryHint && !mentionsDomain && !mentionsCompanySlug && !verifiedLinkedIn.has(f.linkedin!)) {
+        const loc = String(p.location ?? "").toLowerCase();
+        const mentionsCountry = profileBlob.includes(countryHint.toLowerCase());
+        if (!mentionsCountry && loc) {
+          // Name-collision guard: e.g. "Pharmazone" in Kuwait vs an unrelated founder in another country.
+          rejectedLinkedIn.add(f.linkedin!);
+          continue;
+        }
+      }
       if (f.sources.includes("site_link") && p.name) f.name = p.name;
       const posts = ((p.recentPosts ?? []) as any[]).map(x => ({ date: x.datePublished?.slice(0, 10), title: clip(x.title, 160), url: x.link }));
       const lastPost = posts[0]?.date ? daysAgo(Date.parse(posts[0].date) / 1000) : null;
@@ -122,6 +162,9 @@ export async function collectFounders(ctx: Ctx): Promise<void> {
         articles: ((p.articles ?? []) as any[]).slice(0, 3).map((a: any) => ({ headline: a.headline, date: a.datePublished?.slice(0, 10), url: a.url })),
         postsRecently: lastPost !== null && lastPost <= 30,
       });
+    }
+    if (rejectedLinkedIn.size) {
+      founders = founders.filter(f => !f.linkedin || !rejectedLinkedIn.has(f.linkedin));
     }
     founders = dedupe(founders);
     // X for the top two founders (Wikidata may already have the handle); verify the profile name.

@@ -267,7 +267,7 @@ const TRANSLATE_SYSTEM =
 export async function translateReport(
   preferredEngine: EngineId | undefined,
   markdown: string,
-  opts: { model?: string; effort?: string } = {},
+  opts: { model?: string; effort?: string; onText?: (delta: string) => void; onStatus?: (msg: string) => void; signal?: AbortSignal } = {},
 ): Promise<{ markdown: string; engine: EngineId }> {
   if (opts.model && !VALID_ID.test(opts.model)) throw new Error("Invalid model name");
   if (opts.effort && !VALID_ID.test(opts.effort)) throw new Error("Invalid effort level");
@@ -277,23 +277,29 @@ export async function translateReport(
     engines.find(e => e.id !== "none" && e.available);
   if (!pick) throw new Error("No AI engine available to translate the report. Enable Anthropic API, Claude Code, or Codex.");
 
+  const usePassed = pick.id === preferredEngine;
+  const model = usePassed ? (opts.model ?? pick.defaultModel) : pick.defaultModel;
+  const effort = usePassed ? (opts.effort ?? pick.defaultEffort) : pick.defaultEffort;
   const prompt = `Translate this report into Arabic:\n\n${markdown}`;
+
   if (pick.id === "claude-code") {
-    const res = await runClaudePrompt(TRANSLATE_SYSTEM, prompt, { model: opts.model, effort: opts.effort });
+    const res = await runClaudePrompt(TRANSLATE_SYSTEM, prompt, { model, effort, onText: opts.onText, onStatus: opts.onStatus, signal: opts.signal });
     return { markdown: res.markdown, engine: "claude-code" };
   }
   if (pick.id === "codex") {
-    const res = await runCodexPrompt(TRANSLATE_SYSTEM, prompt, { model: opts.model, effort: opts.effort });
+    const res = await runCodexPrompt(TRANSLATE_SYSTEM, prompt, { model, effort, onText: opts.onText, onStatus: opts.onStatus, signal: opts.signal });
     return { markdown: res.markdown, engine: "codex" };
   }
   const client = new Anthropic();
-  const model = opts.model ?? process.env.REM_ANTHROPIC_MODEL ?? process.env.REM_MODEL ?? DEFAULT_MODEL;
+  const apiModel = model ?? process.env.REM_ANTHROPIC_MODEL ?? process.env.REM_MODEL ?? DEFAULT_MODEL;
+  opts.onStatus?.(`Translating with Anthropic (${apiModel})…`);
   const stream = client.messages.stream({
-    model,
+    model: apiModel,
     max_tokens: 16_000,
     system: TRANSLATE_SYSTEM,
     messages: [{ role: "user", content: prompt }],
   });
+  if (opts.onText) stream.on("text", opts.onText);
   const msg = await stream.finalMessage();
   const translated = msg.content
     .flatMap(b => (b.type === "text" ? [b.text] : []))

@@ -80,11 +80,6 @@ a { color: inherit; }
 .pill:hover { color: var(--text); border-color: var(--faint); }
 .cta-pill { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 550; }
 .cta-pill:hover { color: var(--bg); opacity: .88; }
-.cta-card { display: flex; gap: 14px; align-items: center; margin-top: 16px; padding: 16px 18px; border-radius: var(--radius); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border)); }
-.cta-card b { display: block; font-size: 14.5px; }
-.cta-card span { font-size: 13px; color: var(--muted); }
-.cta-card .btn { margin-left: auto; flex: none; }
-@media (max-width: 520px) { .cta-card { flex-direction: column; align-items: flex-start; } .cta-card .btn { margin-left: 0; } }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
 .dot.on { background: var(--ok); }
 
@@ -105,7 +100,7 @@ h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.04; letter-spacing: -1.6p
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   height: 48px; padding: 0 20px; border-radius: 11px; border: 0; cursor: pointer;
-  background: var(--text); color: var(--bg); font-weight: 600;
+  background: var(--text); color: var(--bg); font-weight: 600; text-decoration: none;
   transition: transform .12s var(--ease), opacity .15s var(--ease);
 }
 .btn:active { transform: scale(.97); }
@@ -359,14 +354,20 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
 .history-search:focus { border-color: var(--accent); }
 .history-list { display: grid; gap: 10px; }
 .hrow {
-  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; align-items: center;
   padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border);
   transition: border-color .15s var(--ease);
 }
 .hrow:hover { border-color: var(--faint); }
-.hrow-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 220px; text-decoration: none; }
-.hrow-meta { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.hrow-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hrow-main { display: flex; align-items: center; gap: 12px; min-width: 0; text-decoration: none; }
+.hrow-main > div { min-width: 0; }
+.hrow .favicon { width: 38px; height: 38px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); flex: none; object-fit: contain; }
+.hrow-meta { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 2px; }
+.hrow-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .hrow { grid-template-columns: 1fr; }
+  .hrow-actions { justify-content: flex-start; }
+}
 .diff-card {
   margin-bottom: 16px; padding: 14px 16px; border-radius: var(--radius);
   background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
@@ -382,8 +383,10 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
 .tag.failed { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--border)); font-weight: 600; }
 .history-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
 .error-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.site-footer { text-align: center; padding: 20px 16px 28px; color: var(--faint); font-size: 12.5px; border-top: 1px solid var(--border); margin-top: 32px; }
+.site-footer b { color: var(--muted); font-weight: 600; }
 @media print {
-  .top, .rail, .toolbar, .cta-card, .drawer, .scrim, dialog, .toast { display: none !important; }
+  .top, .rail, .toolbar, .site-footer, .drawer, .scrim, dialog, .toast { display: none !important; }
   .run { display: block !important; padding: 0 !important; max-width: 100% !important; }
   .report { border: 0 !important; padding: 0 !important; box-shadow: none !important; }
   body { background: #fff !important; color: #111 !important; }
@@ -397,8 +400,7 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
   <a class="pill" href="#/history" id="historyBtn">History</a>
   <button class="pill" id="keyPill" title="Scrape Creators key"><span class="dot" id="keyDot"></span><span id="keyLabel">Data key</span></button>
   <button class="pill" id="logoutBtn" hidden>Sign out</button>
-  <a class="pill" href="https://github.com/dansugc/reverse-engineer-marketing" target="_blank" rel="noreferrer">GitHub</a>
-  <a class="pill cta-pill" href="https://dansugc.com/?utm_source=rem&utm_medium=app&utm_campaign=topbar" target="_blank" rel="noreferrer">Get UGC ads ↗</a>
+  <a class="pill cta-pill" href="http://walidmohamed.com" target="_blank" rel="noreferrer">Get UGC ads ↗</a>
 </header>
 
 <main id="home" class="home" hidden>
@@ -460,6 +462,11 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
     <button class="chip" data-hfilter="all" aria-pressed="true">All <span id="hCountAll">0</span></button>
     <button class="chip" data-hfilter="running" aria-pressed="false">Running <span id="hCountRunning">0</span></button>
     <button class="chip" data-hfilter="failed" aria-pressed="false">Failed <span id="hCountFailed">0</span></button>
+    <span style="flex:1"></span>
+    <div class="tabs" id="historyLangTabs" title="Default language for History HTML / PDF / MD exports">
+      <button type="button" data-hlang="en" aria-selected="true">EN</button>
+      <button type="button" data-hlang="ar" aria-selected="false">عربي</button>
+    </div>
   </div>
   <div class="history-list" id="historyList"></div>
 </main>
@@ -514,10 +521,6 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
     <div class="diff-card" id="diffCard" hidden></div>
     <div class="log" id="log" hidden></div>
     <article class="report" id="report" hidden></article>
-    <aside class="cta-card" id="cta" hidden>
-      <div><b>Seen what's working? Make it yourself.</b><span>Real-creator UGC reaction clips and custom videos for your ads and organic, from $5 a clip. Built by the team behind REM.</span></div>
-      <a class="btn small" href="https://dansugc.com/?utm_source=rem&utm_medium=app&utm_campaign=report" target="_blank" rel="noreferrer">Get UGC on DansUGC ↗</a>
-    </aside>
     <section id="contentView" hidden>
       <div class="filters" id="filters"></div>
       <div class="grid" id="grid"></div>
@@ -545,6 +548,7 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
   </form>
 </dialog>
 <div class="toast" id="toast"></div>
+<footer class="site-footer">Done by <b>Waleed Mohamed</b> · Developer</footer>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -781,7 +785,7 @@ function resetRun(title) {
   $("#domain").textContent = "";
   $("#logoSlot").replaceChildren();
   $("#foundersCard").hidden = true;
-  $("#report").hidden = true; $("#report").innerHTML = ""; $("#report").removeAttribute("dir"); $("#cta").hidden = true;
+  $("#report").hidden = true; $("#report").innerHTML = ""; $("#report").removeAttribute("dir");
   $("#diffCard").hidden = true; $("#diffCard").innerHTML = "";
   $("#log").hidden = true; $("#log").innerHTML = "";
   $("#error").hidden = true;
@@ -991,7 +995,10 @@ function showValidation(v) {
 }
 
 function updateLangButtons() {
-  document.querySelectorAll("#langTabs [data-lang]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.lang === state.lang)));
+  document.querySelectorAll("#langTabs [data-lang]").forEach(b => {
+    b.setAttribute("aria-selected", String(b.dataset.lang === state.lang));
+    if (b.dataset.lang === "ar") b.textContent = state?.markdownAr ? "عربي ✓" : "عربي";
+  });
 }
 
 function finishReport(markdown, markdownAr) {
@@ -1001,7 +1008,6 @@ function finishReport(markdown, markdownAr) {
   renderReport(false);
   updateLangButtons();
   $("#langTabs").hidden = !state.markdownEn;
-  $("#cta").hidden = false;
   $("#refreshBtn").hidden = !state.bundle;
   $("#viewHtmlBtn").hidden = $("#dlHtmlBtn").hidden = $("#dlPdfBtn").hidden = $("#copyBtn").hidden = $("#dlBtn").hidden = false;
 }
@@ -1025,24 +1031,75 @@ $("#langTabs").addEventListener("click", async e => {
     renderReport(false);
     return;
   }
+  if (!state.done && state.jobId && state.markdownEn) {
+    state.lang = "ar";
+    updateLangButtons();
+    $("#status").textContent = "Arabic translation is in progress for this scan…";
+    return;
+  }
   const prevStatus = $("#status").textContent;
   $("#status").textContent = "Translating report to Arabic…";
+  $("#error").hidden = true;
   b.disabled = true;
   try {
     const res = await api(`/api/runs/${encodeURIComponent(state.runId)}/translate`, {
       method: "POST",
       body: JSON.stringify({ engine, model: selectedModel || undefined, effort: selectedEffort || undefined }),
     });
-    state.markdownAr = res.markdown;
+    if (res.cached && res.markdown) {
+      state.markdownAr = res.markdown;
+      state.lang = "ar";
+      state.markdown = res.markdown;
+      updateLangButtons();
+      renderReport(false);
+      $("#status").textContent = prevStatus;
+      b.disabled = false;
+      return;
+    }
+    if (!res.jobId) throw new Error("Translation failed to start");
     state.lang = "ar";
-    state.markdown = res.markdown;
+    state.markdown = "";
     updateLangButtons();
-    renderReport(false);
-    $("#status").textContent = prevStatus;
+    const tes = new EventSource(`/api/jobs/${res.jobId}/events`);
+    tes.onmessage = msg => {
+      const ev = JSON.parse(msg.data);
+      if (ev.type === "status") {
+        $("#status").textContent = ev.msg;
+      } else if (ev.type === "delta") {
+        state.markdown = ev.replace ? ev.text : state.markdown + ev.text;
+        renderReport(true);
+      } else if (ev.type === "translated") {
+        state.markdownAr = ev.markdown;
+        state.markdown = ev.markdown;
+        renderReport(false);
+        $("#status").textContent = prevStatus;
+      } else if (ev.type === "error") {
+        state.lang = "en";
+        state.markdown = state.markdownEn;
+        updateLangButtons();
+        renderReport(false);
+        $("#status").textContent = prevStatus;
+        showError(`Arabic translation failed: ${ev.message}`);
+      } else if (ev.type === "done") {
+        tes.close();
+        b.disabled = false;
+      }
+    };
+    tes.onerror = () => {
+      tes.close();
+      b.disabled = false;
+      if (!state.markdownAr) {
+        state.lang = "en";
+        state.markdown = state.markdownEn;
+        updateLangButtons();
+        renderReport(false);
+        $("#status").textContent = prevStatus;
+        showError("Translation connection lost. Please try again.");
+      }
+    };
   } catch (err) {
     $("#status").textContent = prevStatus;
-    toast(err.message);
-  } finally {
+    showError(`Arabic translation failed: ${err.message}`);
     b.disabled = false;
   }
 });
@@ -1085,6 +1142,31 @@ function sanitizeReportHtml(markdown) {
   return clean;
 }
 
+const AR_LABELS = {
+  paid_meta: "إعلانات ميتا",
+  paid_google: "إعلانات جوجل",
+  paid_linkedin: "إعلانات لينكدإن",
+  paid_reddit: "إعلانات ريديت",
+  paid_tiktok: "إعلانات تيك توك",
+  paid_apple: "إعلانات آبل",
+  organic_tiktok: "تيك توك",
+  organic_instagram: "إنستغرام",
+  organic_youtube: "يوتيوب",
+  organic_x: "إكس (X)",
+  organic_linkedin: "صفحة لينكدإن",
+  seo: "الظهور في محركات البحث (SEO)",
+  geo: "البحث بالذكاء الاصطناعي",
+  founder_led: "المحتوى بقيادة المؤسسين",
+  reddit_marketing: "التسويق عبر ريديت",
+  community: "المجتمع",
+  launches: "الإطلاقات",
+  app_store: "متاجر التطبيقات",
+  lifecycle: "التواصل والاحتفاظ بالعملاء",
+  affiliate: "التسويق بالعمولة",
+  sales_led: "المبيعات المباشرة",
+};
+const AR_STATUS = { active: "نشط", likely: "مرجح", none: "غير موجود", unknown: "غير معروف" };
+
 function buildStyledHtml(bundle, markdown, meta = {}) {
   const brand = bundle?.brand || "Marketing Report";
   const domain = bundle?.target?.domain || bundle?.target?.input || "";
@@ -1092,28 +1174,53 @@ function buildStyledHtml(bundle, markdown, meta = {}) {
   const scorecard = (bundle?.scorecard || []).filter(c => c.status !== "unknown" || c.strength > 0).sort((a, z) => z.strength - a.strength);
   const founders = (bundle?.identity?.founders || []).filter(f => f.confidence !== "low" || (bundle?.identity?.founders || []).length <= 2).slice(0, 6);
   const evidence = bundle?.evidence || [];
-  const bodyHtml = sanitizeReportHtml(markdown).replace(/\[?(E\d+)\]?/g, (m, id) =>
+  const renderBody = md => sanitizeReportHtml(md).replace(/\[?(E\d+)\]?/g, (m, id) =>
     evidence.some(e => e.id === id) ? `<a class="cite" href="#ev-${id}">${id}</a>` : m
   );
+
+  const enMd = meta.markdownEn ?? (meta.lang === "ar" ? "" : markdown);
+  const arMd = meta.markdownAr ?? (meta.lang === "ar" ? markdown : "");
+  const hasBoth = Boolean(enMd && arMd);
+  const initialLang = (meta.lang === "ar" && arMd) || (!enMd && arMd) ? "ar" : "en";
+  const isAr = initialLang === "ar";
+  const bi = (en, ar) => hasBoth
+    ? `<span class="bi" data-en="${esc(en)}" data-ar="${esc(ar)}">${esc(isAr ? ar : en)}</span>`
+    : esc(isAr ? ar : en);
+
   const diffHtml = meta.diff?.diff ? (() => {
     const d = meta.diff.diff;
     const rows = (d.metrics || []).map(m => `<tr><td>${esc(m.name)}</td><td>${m.before ?? "—"}</td><td>${m.after ?? "—"}</td><td>${m.delta == null ? "—" : (m.delta > 0 ? "+" : "") + m.delta}</td></tr>`).join("");
-    return rows ? `<section class="box"><h2>Changes vs Previous Scan (${esc(d.from.generatedAt.slice(0, 10))})</h2><table><thead><tr><th>Metric</th><th>Before</th><th>After</th><th>Delta</th></tr></thead><tbody>${rows}</tbody></table></section>` : "";
+    const dt = d.from.generatedAt.slice(0, 10);
+    return rows ? `<section class="box"><h2>${bi(`Changes vs Previous Scan (${dt})`, `التغييرات مقارنة بالفحص السابق (${dt})`)}</h2><table><thead><tr><th>${bi("Metric", "المؤشر")}</th><th>${bi("Before", "قبل")}</th><th>${bi("After", "بعد")}</th><th>${bi("Delta", "الفرق")}</th></tr></thead><tbody>${rows}</tbody></table></section>` : "";
   })() : "";
 
-  const isAr = meta.lang === "ar";
+  const reportBlock = hasBoth
+    ? `<article class="report" id="rep-en"${isAr ? " hidden" : ""}>${renderBody(enMd)}</article><article class="report" id="rep-ar"${isAr ? "" : " hidden"}>${renderBody(arMd)}</article>`
+    : `<article class="report">${renderBody(isAr ? arMd : enMd || markdown)}</article>`;
+
+  const langSwitcher = hasBoth
+    ? `<div class="lang-switch"><button type="button" class="pbtn${!isAr ? " active" : ""}" data-set-lang="en" onclick="setHtmlLang('en')">EN</button><button type="button" class="pbtn${isAr ? " active" : ""}" data-set-lang="ar" onclick="setHtmlLang('ar')">عربي</button></div>`
+    : "";
+
+  const switcherScript = hasBoth
+    ? `<script>function setHtmlLang(l){document.documentElement.lang=l;document.documentElement.dir=l==="ar"?"rtl":"ltr";var e=document.getElementById("rep-en"),a=document.getElementById("rep-ar");if(e&&a){e.hidden=l==="ar";a.hidden=l!=="ar"}document.querySelectorAll(".bi").forEach(function(n){n.textContent=l==="ar"?n.getAttribute("data-ar"):n.getAttribute("data-en")});document.querySelectorAll("[data-set-lang]").forEach(function(b){b.classList.toggle("active",b.getAttribute("data-set-lang")===l)})}<` + `/script>`
+    : "";
+
   return `<!doctype html>
 <html lang="${isAr ? "ar" : "en"}" dir="${isAr ? "rtl" : "ltr"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(brand)} · Marketing Reverse Engineering Report</title>
+<title>${esc(brand)} · ${esc(isAr ? "تقرير التحليل التسويقي العكسي" : "Marketing Reverse Engineering Report")}</title>
 <style>
 :root { --bg: #f6f6f3; --card: #ffffff; --text: #171717; --muted: #666660; --border: #e2e2dc; --accent: #ff4f00; --soft: #fff1ea; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 28px 18px 64px; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Tahoma", sans-serif; padding: 28px 18px 64px; }
 .wrap { max-width: 920px; margin: 0 auto; }
-.topbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 14px; }
+.topbar { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+.lang-switch { display: inline-flex; gap: 4px; background: var(--card); border: 1px solid var(--border); padding: 3px; border-radius: 10px; }
+.lang-switch .pbtn { border: 0; padding: 5px 12px; border-radius: 7px; background: transparent; }
+.lang-switch .pbtn.active { background: var(--text); color: #fff; }
 .pbtn { border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 7px 14px; border-radius: 9px; font-weight: 600; font-size: 13px; cursor: pointer; }
 .pbtn.primary { background: var(--text); color: #fff; border-color: var(--text); }
 .hero { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px 28px; margin-bottom: 18px; }
@@ -1156,29 +1263,32 @@ a { color: var(--accent); }
 <body>
 <div class="wrap">
   <div class="topbar">
-    <button class="pbtn primary" onclick="window.print()">Print / Save as PDF</button>
+    ${langSwitcher}
+    <button class="pbtn primary" onclick="window.print()">${bi("Print / Save as PDF", "طباعة / حفظ كـ PDF")}</button>
   </div>
   <section class="hero">
     <div class="hero-top">
       <div>
         <h1>${esc(brand)}</h1>
-        <div class="sub">${esc(domain)} · Generated ${esc(dateStr)}</div>
+        <div class="sub">${esc(domain)} · ${bi(`Generated ${dateStr}`, `تاريخ الإنشاء ${dateStr}`)}</div>
       </div>
     </div>
     <div class="meta-pills">
-      <span class="pill">Engine: ${esc(meta.engine || "REM")}</span>
-      ${meta.model ? `<span class="pill">Model: ${esc(meta.model)}</span>` : ""}
-      <span class="pill">Evidence: ${evidence.length}</span>
-      <span class="pill">Unknowns: ${(bundle?.unknowns || []).length}</span>
-      <span class="pill">Credits: ${bundle?.credits?.scrapecreators ?? "0"}</span>
+      <span class="pill">${bi(`Engine: ${meta.engine || "REM"}`, `المحرك: ${meta.engine || "REM"}`)}</span>
+      ${meta.model ? `<span class="pill">${bi(`Model: ${meta.model}`, `النموذج: ${meta.model}`)}</span>` : ""}
+      <span class="pill">${bi(`Evidence: ${evidence.length}`, `الأدلة: ${evidence.length}`)}</span>
+      <span class="pill">${bi(`Unknowns: ${(bundle?.unknowns || []).length}`, `غير متوفر: ${(bundle?.unknowns || []).length}`)}</span>
+      <span class="pill">${bi(`Credits: ${bundle?.credits?.scrapecreators ?? "0"}`, `الرصيد المستخدم: ${bundle?.credits?.scrapecreators ?? "0"}`)}</span>
     </div>
   </section>
-  ${scorecard.length ? `<section class="box"><h2>Channel Scorecard</h2><div class="scores">${scorecard.map(c => `<div class="sc"><div class="sc-top"><span>${esc(LABELS[c.channel] || c.channel)}</span><span class="sc-st">${esc(c.status)}</span></div><div class="bars">${[1, 2, 3].map(i => `<i class="${i <= c.strength ? "on" : ""}"></i>`).join("")}</div></div>`).join("")}</div></section>` : ""}
-  ${founders.length ? `<section class="box"><h2>Founders</h2><div class="founders">${founders.map(f => `<div class="fd"><strong>${esc(f.name)}</strong><div style="color:#666">${esc(f.role || "")}</div></div>`).join("")}</div></section>` : ""}
+  ${scorecard.length ? `<section class="box"><h2>${bi("Channel Scorecard", "بطاقة تقييم القنوات")}</h2><div class="scores">${scorecard.map(c => `<div class="sc"><div class="sc-top"><span>${bi(LABELS[c.channel] || c.channel, AR_LABELS[c.channel] || LABELS[c.channel] || c.channel)}</span><span class="sc-st">${bi(c.status, AR_STATUS[c.status] || c.status)}</span></div><div class="bars">${[1, 2, 3].map(i => `<i class="${i <= c.strength ? "on" : ""}"></i>`).join("")}</div></div>`).join("")}</div></section>` : ""}
+  ${founders.length ? `<section class="box"><h2>${bi("Founders", "المؤسسون")}</h2><div class="founders">${founders.map(f => `<div class="fd"><strong>${esc(f.name)}</strong><div style="color:#666">${esc(f.role || "")}</div></div>`).join("")}</div></section>` : ""}
   ${diffHtml}
-  <article class="report">${bodyHtml}</article>
-  ${evidence.length ? `<section class="box"><h2>Evidence Index (${evidence.length})</h2><table><thead><tr><th>ID</th><th>Source</th><th>Finding</th></tr></thead><tbody>${evidence.map(e => `<tr id="ev-${esc(e.id)}"><td><b>${esc(e.id)}</b></td><td>${esc(e.source)}</td><td>${esc(e.title)}${e.url ? ` · <a href="${esc(safeUrl(e.url))}" target="_blank" rel="noreferrer">source ↗</a>` : ""}</td></tr>`).join("")}</tbody></table></section>` : ""}
+  ${reportBlock}
+  ${evidence.length ? `<section class="box"><h2>${bi(`Evidence Index (${evidence.length})`, `فهرس الأدلة (${evidence.length})`)}</h2><table><thead><tr><th>${bi("ID", "المعرف")}</th><th>${bi("Source", "المصدر")}</th><th>${bi("Finding", "النتيجة")}</th></tr></thead><tbody>${evidence.map(e => `<tr id="ev-${esc(e.id)}"><td><b>${esc(e.id)}</b></td><td>${esc(e.source)}</td><td>${esc(e.title)}${e.url ? ` · <a href="${esc(safeUrl(e.url))}" target="_blank" rel="noreferrer">${bi("source ↗", "المصدر ↗")}</a>` : ""}</td></tr>`).join("")}</tbody></table></section>` : ""}
+  <footer style="text-align:center;color:var(--muted);font-size:12px;margin-top:24px">${bi("Done by Waleed Mohamed · Developer", "تطوير وتنفيذ: وليد محمد")}</footer>
 </div>
+${switcherScript}
 </body>
 </html>`;
 }
@@ -1259,7 +1369,15 @@ function openJob(jobId, fallbackRunId) {
       state.model = e.model;
       finishReport(e.markdown);
       showValidation(e.validation);
-      $("#status").textContent = e.engine === "none" ? "Evidence report" : `Written by ${engineLabel(e.engine)}${e.model ? ` · ${e.model}` : ""}`;
+      $("#status").textContent = e.engine === "none" ? "Evidence report" : `Written by ${engineLabel(e.engine)}${e.model ? ` · ${e.model}` : ""} · Translating to العربية…`;
+    } else if (e.type === "translated") {
+      state.markdownAr = e.markdown;
+      if (state.lang === "ar") {
+        state.markdown = e.markdown;
+        renderReport(false);
+      }
+      updateLangButtons();
+      $("#status").textContent = `Written by ${engineLabel(state.engine)}${state.model ? ` · ${state.model}` : ""} · EN + عربي ready`;
     } else if (e.type === "error") {
       if (e.runId) state.runId = e.runId;
       showError(e.message, state.runId);
@@ -1268,6 +1386,12 @@ function openJob(jobId, fallbackRunId) {
       renderStages();
     } else if (e.type === "done") {
       state.done = true; $("#cancelBtn").hidden = true; es.close();
+      if (state.lang === "ar" && !state.markdownAr && state.markdownEn) {
+        state.lang = "en";
+        state.markdown = state.markdownEn;
+        updateLangButtons();
+        renderReport(false);
+      }
       if (!state.markdown) $("#skeleton").hidden = true;
     }
   };
@@ -1286,7 +1410,7 @@ async function openRun(runId) {
   STAGES.forEach(([k]) => (state.stages[k] = { state: "done" }));
   try {
     const data = await api(`/api/runs/${encodeURIComponent(runId)}`);
-    if (data.status === "running" && data.activeJobId) {
+    if (data.activeJobId) {
       history.replaceState(null, "", `#/run/${encodeURIComponent(runId)}?job=${data.activeJobId}`);
       return openJob(data.activeJobId, runId);
     }
@@ -1305,7 +1429,7 @@ async function openRun(runId) {
     if (data.report) {
       finishReport(data.report.markdown, data.report.markdownAr);
       showValidation(data.validation);
-      $("#status").textContent = `Written by ${engineLabel(data.report.engine)}${data.report.model ? ` · ${data.report.model}` : ""}`;
+      $("#status").textContent = `Written by ${engineLabel(data.report.engine)}${data.report.model ? ` · ${data.report.model}` : ""}${data.report.markdownAr ? " · EN + عربي ready" : ""}`;
     } else {
       finishReport(data.evidenceMarkdown || "");
       if ((data.bundle.content || []).length) setTab("content");
@@ -1344,23 +1468,28 @@ $("#refreshBtn").addEventListener("click", () => {
 });
 $("#cancelBtn").addEventListener("click", async () => { if (state.jobId) await api(`/api/jobs/${state.jobId}/cancel`, { method: "POST" }).catch(() => {}); toast("Cancelling…"); });
 $("#copyBtn").addEventListener("click", async () => { await navigator.clipboard.writeText(state.markdown); toast("Copied"); });
-$("#dlBtn").addEventListener("click", () => downloadFile(`${state.runId || "report"}.md`, state.markdown, "text/markdown"));
+$("#dlBtn").addEventListener("click", () => downloadFile(`${state.runId || "report"}${state.lang === "ar" ? "-ar" : ""}.md`, state.markdown, "text/markdown"));
 $("#dlHtmlBtn").addEventListener("click", () => {
-  const html = buildStyledHtml(state.bundle, state.markdown, { engine: engineLabel(state.engine), model: state.model, diff: state.diff, lang: state.lang });
+  const html = buildStyledHtml(state.bundle, state.markdown, { engine: engineLabel(state.engine), model: state.model, diff: state.diff, lang: state.lang, markdownEn: state.markdownEn, markdownAr: state.markdownAr });
   downloadFile(`${state.runId || "report"}${state.lang === "ar" ? "-ar" : ""}.html`, html, "text/html");
 });
 $("#viewHtmlBtn").addEventListener("click", () => {
-  const html = buildStyledHtml(state.bundle, state.markdown, { engine: engineLabel(state.engine), model: state.model, diff: state.diff, lang: state.lang });
+  const html = buildStyledHtml(state.bundle, state.markdown, { engine: engineLabel(state.engine), model: state.model, diff: state.diff, lang: state.lang, markdownEn: state.markdownEn, markdownAr: state.markdownAr });
   window.open(URL.createObjectURL(new Blob([html], { type: "text/html" })), "_blank");
 });
 $("#dlPdfBtn").addEventListener("click", () => {
-  const html = buildStyledHtml(state.bundle, state.markdown, { engine: engineLabel(state.engine), model: state.model, diff: state.diff, lang: state.lang });
+  const html = buildStyledHtml(state.bundle, state.markdown, { engine: engineLabel(state.engine), model: state.model, diff: state.diff, lang: state.lang, markdownEn: state.markdownEn, markdownAr: state.markdownAr });
   printStyledHtml(html);
 });
 
 // ---- History view ------------------------------------------------------------
 let historyItems = [];
 let historyFilter = "all";
+let historyLang = "en";
+
+function updateHistoryLangButtons() {
+  document.querySelectorAll("#historyLangTabs [data-hlang]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.hlang === historyLang)));
+}
 
 function renderHistoryList() {
   const q = ($("#historySearch").value || "").trim().toLowerCase();
@@ -1400,6 +1529,7 @@ function renderHistoryList() {
             <span>${esc(r.at.slice(0, 16).replace("T", " "))} (${ago(r.at)})</span>
             <span>· ${r.evidence} evidence</span>
             ${statusBadge}
+            ${r.hasAr ? '<span class="tag">EN + عربي</span>' : ""}
           </div>
           ${r.status === "failed" && r.errorMessage ? `<div style="font-size:12px;color:var(--err);margin-top:3px">${esc(r.errorMessage.slice(0, 140))}</div>` : ""}
         </div>
@@ -1428,6 +1558,12 @@ async function openHistory() {
 }
 
 $("#historyTabs").addEventListener("click", e => {
+  const lb = e.target.closest("[data-hlang]");
+  if (lb) {
+    historyLang = lb.dataset.hlang;
+    updateHistoryLangButtons();
+    return;
+  }
   const b = e.target.closest("[data-hfilter]");
   if (!b) return;
   historyFilter = b.dataset.hfilter;
@@ -1459,13 +1595,23 @@ $("#historyList").addEventListener("click", async e => {
     return;
   }
   const data = await api(`/api/runs/${encodeURIComponent(id)}`);
-  const md = data.report?.markdown || data.evidenceMarkdown || "";
+  const mdEn = data.report?.markdown || data.evidenceMarkdown || "";
+  const mdAr = data.report?.markdownAr || "";
+  const useAr = historyLang === "ar" && Boolean(mdAr);
+  const md = useAr ? mdAr : mdEn;
   if (act === "md") {
-    downloadFile(`${id}.md`, md, "text/markdown");
+    downloadFile(`${id}${useAr ? "-ar" : ""}.md`, md, "text/markdown");
     return;
   }
-  const html = buildStyledHtml(data.bundle, md, { engine: engineLabel(data.report?.engine || "none"), model: data.report?.model, diff: data.diff });
-  if (act === "html") downloadFile(`${id}.html`, html, "text/html");
+  const html = buildStyledHtml(data.bundle, md, {
+    engine: engineLabel(data.report?.engine || "none"),
+    model: data.report?.model,
+    diff: data.diff,
+    lang: useAr ? "ar" : "en",
+    markdownEn: mdEn,
+    markdownAr: mdAr,
+  });
+  if (act === "html") downloadFile(`${id}${useAr ? "-ar" : ""}.html`, html, "text/html");
   else if (act === "pdf") printStyledHtml(html);
 });
 

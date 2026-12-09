@@ -222,7 +222,11 @@ export async function markRunDone(id: string, meta: { engine?: string; model?: s
   `).run(meta.engine ?? null, meta.model ?? null, meta.effort ?? null, Date.now(), cleanId);
 }
 
-export async function saveReport(id: string, markdown: string, meta: { engine: string; model?: string; effort?: string }): Promise<void> {
+export async function saveReport(
+  id: string,
+  markdown: string,
+  meta: { engine: string; model?: string; effort?: string; keepRunning?: boolean },
+): Promise<void> {
   const cleanId = safe(id);
   const db = openDb();
   const at = new Date().toISOString();
@@ -245,7 +249,7 @@ export async function saveReport(id: string, markdown: string, meta: { engine: s
         report_engine = ?,
         report_model = ?,
         report_at = ?,
-        status = 'done',
+        status = ?,
         failed_stage = NULL,
         error_message = NULL,
         last_engine = ?,
@@ -253,7 +257,18 @@ export async function saveReport(id: string, markdown: string, meta: { engine: s
         last_effort = COALESCE(?, last_effort),
         updated_at = ?
     WHERE id = ?
-  `).run(markdown, meta.engine, meta.model ?? null, at, meta.engine, meta.model ?? null, meta.effort ?? null, Date.now(), cleanId);
+  `).run(
+    markdown,
+    meta.engine,
+    meta.model ?? null,
+    at,
+    meta.keepRunning ? "running" : "done",
+    meta.engine,
+    meta.model ?? null,
+    meta.effort ?? null,
+    Date.now(),
+    cleanId,
+  );
 }
 
 export async function saveReportAr(id: string, markdownAr: string): Promise<void> {
@@ -340,6 +355,7 @@ export interface RunSummary {
   at: string;
   evidence: number;
   hasReport: boolean;
+  hasAr: boolean;
   status: "running" | "done" | "failed";
   failedStage?: string;
   errorMessage?: string;
@@ -354,7 +370,7 @@ export async function listRuns(limit = 50): Promise<RunSummary[]> {
   const rows = db
     .prepare(
       `SELECT id, brand, domain, json_extract(bundle_json, '$.target.input') AS target_input,
-              generated_at, evidence_count, report_md IS NOT NULL AS has_report,
+              generated_at, evidence_count, report_md IS NOT NULL AS has_report, report_md_ar IS NOT NULL AS has_ar,
               status, failed_stage, error_message, last_engine, last_model, last_effort, logo
        FROM runs
        ORDER BY updated_at DESC
@@ -368,6 +384,7 @@ export async function listRuns(limit = 50): Promise<RunSummary[]> {
     generated_at: string;
     evidence_count: number;
     has_report: number;
+    has_ar: number;
     status: string | null;
     failed_stage: string | null;
     error_message: string | null;
@@ -384,6 +401,7 @@ export async function listRuns(limit = 50): Promise<RunSummary[]> {
     at: r.generated_at,
     evidence: r.evidence_count,
     hasReport: Boolean(r.has_report),
+    hasAr: Boolean(r.has_ar),
     status: (r.status as RunSummary["status"]) || "done",
     ...(r.failed_stage ? { failedStage: r.failed_stage } : {}),
     ...(r.error_message ? { errorMessage: r.error_message } : {}),

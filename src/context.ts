@@ -12,6 +12,8 @@ export interface Discovered {
   playIds: string[];
   /** Brand name as the company writes it (og:site_name / JSON-LD / title). */
   brandName?: string;
+  /** Optional country/region hint inferred from TLD, phone code, currency, or text (e.g. "Kuwait"). */
+  countryHint?: string;
   logos: LogoCandidate[];
   founderHints: FounderHint[];
 }

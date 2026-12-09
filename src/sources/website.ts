@@ -48,6 +48,7 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
   const apps = extractAppIds(allLinks);
   ctx.found.appStoreIds = [...new Set([...ctx.found.appStoreIds, ...apps.apple])];
   ctx.found.playIds = [...new Set([...ctx.found.playIds, ...apps.play])];
+  ctx.found.countryHint ??= detectCountryHint(target.domain, home.body, text, ctx.found.socials);
 
   store.add({
     source: "website",
@@ -143,6 +144,33 @@ function addTracking(ctx: Ctx, tags: DetectedTag[], url: string, gtmIds: string[
     for (const t of rest) (byCat[t.category] ??= []).push(t.name + (t.ids.length ? ` (${t.ids.join(", ")})` : ""));
     ctx.store.add({ source: "tracking", kind: "observation", title: `Marketing stack: ${rest.map(t => t.name).join(", ")}`, url, data: { byCategory: byCat, tags: rest } });
   }
+}
+
+function detectCountryHint(domain: string | undefined, rawHtml: string, text: string, socials: Record<string, string | undefined>): string | undefined {
+  const tld = domain?.split(".").pop()?.toLowerCase();
+  const tldMap: Record<string, string> = {
+    kw: "Kuwait",
+    sa: "Saudi Arabia",
+    ae: "United Arab Emirates",
+    eg: "Egypt",
+    qa: "Qatar",
+    bh: "Bahrain",
+    om: "Oman",
+    jo: "Jordan",
+  };
+  if (tld && tldMap[tld]) return tldMap[tld];
+  const handleHint = Object.values(socials).find(v => v && /\.kw$|_kw$|kw$/i.test(v));
+  if (handleHint && /\.kw$|_kw$/i.test(handleHint)) return "Kuwait";
+  const sample = `${rawHtml.slice(0, 40_000)} ${text.slice(0, 8000)}`;
+  const checks: [RegExp, string][] = [
+    [/\bKuwait\b|\bKWD\b|\+965\b|الكويت/i, "Kuwait"],
+    [/\bSaudi Arabia\b|\bRiyadh\b|\bSAR\b|\+966\b|السعودية/i, "Saudi Arabia"],
+    [/\bDubai\b|\bAbu Dhabi\b|\bUAE\b|\bAED\b|\+971\b|الإمارات/i, "United Arab Emirates"],
+    [/\bCairo\b|\bEgypt\b|\bEGP\b|\+20\b|مصر/i, "Egypt"],
+    [/\bDoha\b|\bQatar\b|\bQAR\b|\+974\b|قطر/i, "Qatar"],
+  ];
+  for (const [re, name] of checks) if (re.test(sample)) return name;
+  return undefined;
 }
 
 function describePricing(p: ReturnType<typeof pricingSignals>): string {

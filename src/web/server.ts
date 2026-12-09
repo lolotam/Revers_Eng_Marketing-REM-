@@ -156,9 +156,26 @@ function runPipeline(
           onStatus: msg => emit(job, { type: "status", msg }),
         });
         const validation = validateReport(res.markdown, bundle);
-        await saveReport(id, res.markdown, { engine: opts.engine, model: res.model, effort: opts.effort });
-        emit(job, { type: "stage", stage: "write", state: "done" });
+        await saveReport(id, res.markdown, { engine: opts.engine, model: res.model, effort: opts.effort, keepRunning: true });
         emit(job, { type: "report", markdown: res.markdown, engine: opts.engine, model: res.model, validation });
+        emit(job, { type: "status", msg: "Translating report to Arabic…" });
+        try {
+          const tr = await translateReport(opts.engine, res.markdown, {
+            model: opts.model || undefined,
+            effort: opts.effort || undefined,
+            signal: job.abort.signal,
+            onStatus: msg => emit(job, { type: "status", msg }),
+          });
+          await saveReportAr(id, tr.markdown);
+          emit(job, { type: "translated", markdown: tr.markdown, engine: tr.engine });
+        } catch (trErr) {
+          if (job.abort.signal.aborted) throw trErr;
+          const trMsg = trErr instanceof Error ? trErr.message : String(trErr);
+          console.error("[rem auto-translate]", trMsg);
+          emit(job, { type: "status", msg: `English report saved (Arabic translation skipped: ${trMsg})` });
+        }
+        await markRunDone(id, { engine: opts.engine, model: res.model, effort: opts.effort });
+        emit(job, { type: "stage", stage: "write", state: "done" });
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -179,6 +196,33 @@ async function startJob(body: { url: string; engine: EngineId; model?: string; e
   const seed = initialBundle(body.url, body.handles);
   const { id } = await saveRun(seed, { id: makeRunId(seed), status: "running", engine: body.engine, model: body.model, effort: body.effort });
   runPipeline(job, id, body);
+  return job;
+}
+
+function startTranslateJob(runId: string, sourceMd: string, body: { engine?: EngineId; model?: string; effort?: string }): Job {
+  const job: Job = { id: randomUUID().slice(0, 8), runId, events: [], listeners: new Set(), done: false, abort: new AbortController() };
+  jobs.set(job.id, job);
+  void (async () => {
+    try {
+      emit(job, { type: "status", msg: "Translating report to Arabic…" });
+      const res = await translateReport(body.engine, sourceMd, {
+        model: body.model || undefined,
+        effort: body.effort || undefined,
+        signal: job.abort.signal,
+        onStatus: msg => emit(job, { type: "status", msg }),
+        onText: delta => emit(job, { type: "delta", text: delta, replace: body.engine === "codex" }),
+      });
+      await saveReportAr(runId, res.markdown);
+      emit(job, { type: "translated", markdown: res.markdown, engine: res.engine });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error("[rem translate]", message);
+      emit(job, { type: "error", message });
+    } finally {
+      emit(job, { type: "done" });
+      setTimeout(() => jobs.delete(job.id), 30 * 60_000);
+    }
+  })();
   return job;
 }
 
@@ -464,13 +508,13 @@ export function startWeb(port: number): Promise<string> {
       if (req.method === "POST" && tr) {
         const id = tr[1]!;
         const body = await readBody(req);
+        if (body.engine && !["claude-code", "codex", "anthropic-api", "none"].includes(body.engine)) return json(res, 400, { error: "bad engine" });
         const report = await loadReport(id);
         if (report?.markdownAr) return json(res, 200, { markdown: report.markdownAr, cached: true });
         const bundle = await loadRun(id);
         const sourceMd = report?.markdown || renderMarkdown(bundle);
-        const resTr = await translateReport(body.engine, sourceMd, { model: body.model, effort: body.effort });
-        await saveReportAr(id, resTr.markdown);
-        return json(res, 200, { markdown: resTr.markdown, engine: resTr.engine, cached: false });
+        const job = startTranslateJob(id, sourceMd, body);
+        return json(res, 200, { jobId: job.id, cached: false });
       }
       const ev = path.match(/^\/api\/jobs\/([a-z0-9-]+)\/events$/);
       if (req.method === "GET" && ev) {
