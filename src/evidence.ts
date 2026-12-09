@@ -33,6 +33,9 @@ export type Channel =
   | "paid_linkedin"
   | "paid_reddit"
   | "paid_tiktok"
+  | "paid_snapchat"
+  | "paid_x"
+  | "paid_programmatic"
   | "paid_apple"
   | "organic_tiktok"
   | "organic_instagram"
@@ -56,6 +59,9 @@ export const CHANNELS: Channel[] = [
   "paid_linkedin",
   "paid_reddit",
   "paid_tiktok",
+  "paid_snapchat",
+  "paid_x",
+  "paid_programmatic",
   "paid_apple",
   "organic_tiktok",
   "organic_instagram",

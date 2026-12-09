@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { synthesize } from "./analyze/synthesize.js";
 import { loadHarness, playbook } from "./harness.js";
-import { AREAS, reverseEngineer, VERSION, type EvidenceBundle } from "./index.js";
+import { AREAS, normalizeGtmIds, reverseEngineer, VERSION, type EvidenceBundle } from "./index.js";
 import { renderMarkdown, scorecardTable } from "./report/markdown.js";
 import { validateReport } from "./report/validate.js";
 import { loadRun as loadSavedRun, saveRun } from "./runs.js";
@@ -32,10 +32,11 @@ export function createServer(): McpServer {
         only: z.array(z.enum(AREAS as [string, ...string[]])).optional().describe(`Limit to areas: ${AREAS.join(", ")}. Website always runs.`),
         handles: z.record(z.string(), z.string()).optional().describe('Override discovered handles, e.g. {"tiktok":"notionhq","x":"NotionHQ"}'),
         max_credits: z.number().int().min(0).max(500).optional().describe("Scrape Creators credit budget (default 50)"),
+        gtmIds: z.array(z.string()).optional().describe("GTM container ids to scan when the site blocks our server IP, e.g. [\"GTM-ABC123\"]. Max 2; invalid ids are ignored."),
       },
     },
-    async ({ url, only, handles, max_credits }) => {
-      const bundle = await reverseEngineer(url, { only: only as any, handles: handles as any, maxCredits: max_credits });
+    async ({ url, only, handles, max_credits, gtmIds }) => {
+      const bundle = await reverseEngineer(url, { only: only as any, handles: handles as any, maxCredits: max_credits, gtmIds: normalizeGtmIds(gtmIds) });
       const { id, path } = await saveRun(bundle);
       return text(
         [

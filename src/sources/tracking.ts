@@ -40,7 +40,7 @@ const SIGNATURES: Signature[] = [
   { id: "snap_pixel", name: "Snap Pixel", category: "ads_pixel", implies: "paid_snapchat", patterns: [/sc-static\.net\/scevent\.min\.js/i, /snaptr\(\s*['"]init['"]/], idPattern: /snaptr\(\s*['"]init['"]\s*,\s*['"]([0-9a-f-]{20,40})['"]/gi },
   { id: "bing_uet", name: "Microsoft Ads UET", category: "ads_pixel", implies: "paid_microsoft", patterns: [/bat\.bing\.com\/bat\.js/i] },
   { id: "quora_pixel", name: "Quora Pixel", category: "ads_pixel", implies: "paid_quora", patterns: [/a\.quora\.com\/qevents\.js/i] },
-  { id: "google_dv360", name: "Google Floodlight / DV360", category: "ads_pixel", implies: "paid_programmatic", patterns: [/fls\.doubleclick\.net/i, /\bDC-\d{6,10}\b/] },
+  { id: "google_dv360", name: "Google Floodlight / DV360", category: "ads_pixel", implies: "paid_programmatic", patterns: [/(?:https?:)?\/\/[^\s"'<>]*fls\.doubleclick\.net\/activity\b/i, /\bDC-\d{6,10}\b/] },
   { id: "criteo", name: "Criteo Retargeting", category: "ads_pixel", implies: "paid_programmatic", patterns: [/static\.criteo\.net|dynamic\.criteo\.com|\bcriteo_q\b/i] },
   { id: "rtbhouse", name: "RTB House", category: "ads_pixel", implies: "paid_programmatic", patterns: [/creativecdn\.com/i] },
   { id: "apple_search_ads", name: "Apple Search Ads attribution", category: "attribution", implies: "paid_apple", patterns: [/searchads\.apple\.com/i] },
@@ -154,6 +154,8 @@ export interface DetectedTag {
   ids: string[];
   /** Where we saw it: "page" or a GTM container id. */
   foundIn: string[];
+  /** Set when the tag was only visible through a GTM container the user supplied. */
+  supplied?: "user";
 }
 
 export function detectTags(text: string, foundIn = "page"): DetectedTag[] {

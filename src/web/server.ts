@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { readConfig, writeConfig } from "../config.js";
 import { detectEngines, translateReport, writeReport, type EngineId } from "../engines.js";
-import { AREAS, parseTarget, reverseEngineer, VERSION, type Area, type EvidenceBundle } from "../index.js";
+import { AREAS, normalizeGtmIds, parseTarget, reverseEngineer, VERSION, type Area, type EvidenceBundle } from "../index.js";
 import { loadHarness } from "../harness.js";
 import { renderMarkdown } from "../report/markdown.js";
 import { diffRuns, renderDiff } from "../report/diff.js";
@@ -55,10 +55,11 @@ function bundleView(b: EvidenceBundle) {
     generatedAt: b.generatedAt,
     identity: b.identity ?? { logos: [], founders: [] },
     content: b.content ?? [],
+    ...(b.gtmIds?.length ? { gtmIds: b.gtmIds } : {}),
   };
 }
 
-function initialBundle(input: string, handles?: Record<string, string>): EvidenceBundle {
+function initialBundle(input: string, handles?: Record<string, string>, gtmIds?: string[]): EvidenceBundle {
   const target = parseTarget(input);
   const harness = loadHarness();
   return {
@@ -75,6 +76,7 @@ function initialBundle(input: string, handles?: Record<string, string>): Evidenc
     credits: { scrapecreators: null },
     content: [],
     identity: { logos: [], founders: [] },
+    ...(gtmIds?.length ? { gtmIds } : {}),
   };
 }
 
@@ -98,6 +100,8 @@ function runPipeline(
     handles?: Record<string, string>;
     resumeFrom?: EvidenceBundle;
     failedStage?: string;
+    /** GTM container ids supplied by the user (validated before they reach the pipeline). */
+    gtmIds?: string[];
   },
 ): void {
   activeJobsByRunId.set(id, job.id);
@@ -116,15 +120,16 @@ function runPipeline(
         bundle = await reverseEngineer(opts.url, {
           only: opts.only?.filter(a => AREAS.includes(a)),
           handles: opts.handles,
+          gtmIds: opts.gtmIds,
           resumeFrom: opts.resumeFrom,
           signal: job.abort.signal,
           log: msg => emit(job, { type: "log", msg }),
           onStage: (stage, state, detail) => emit(job, { type: "stage", stage, state, detail }),
           onCheckpoint: async partial => {
-            await saveRun(partial, { id, status: "running", engine: opts.engine, model: opts.model, effort: opts.effort });
+            await saveRun(partial, { id, status: "running", engine: opts.engine, model: opts.model, effort: opts.effort, gtmIds: opts.gtmIds });
           },
         });
-        await saveRun(bundle, { id, status: "running", engine: opts.engine, model: opts.model, effort: opts.effort });
+        await saveRun(bundle, { id, status: "running", engine: opts.engine, model: opts.model, effort: opts.effort, gtmIds: opts.gtmIds });
         emit(job, { type: "stage", stage: "collect", state: "done" });
       }
 
@@ -191,12 +196,14 @@ function runPipeline(
   })();
 }
 
-async function startJob(body: { url: string; engine: EngineId; model?: string; effort?: string; only?: Area[]; handles?: Record<string, string> }): Promise<Job> {
+async function startJob(body: { url: string; engine: EngineId; model?: string; effort?: string; only?: Area[]; handles?: Record<string, string>; gtmIds?: string[] }): Promise<Job> {
   const job: Job = { id: randomUUID().slice(0, 8), events: [], listeners: new Set(), done: false, abort: new AbortController() };
   jobs.set(job.id, job);
-  const seed = initialBundle(body.url, body.handles);
-  const { id } = await saveRun(seed, { id: makeRunId(seed), status: "running", engine: body.engine, model: body.model, effort: body.effort });
-  runPipeline(job, id, body);
+  // Invalid ids are dropped by the validator — we never hand a raw string to the pipeline.
+  const gtmIds = normalizeGtmIds(body.gtmIds);
+  const seed = initialBundle(body.url, body.handles, gtmIds);
+  const { id } = await saveRun(seed, { id: makeRunId(seed), status: "running", engine: body.engine, model: body.model, effort: body.effort, gtmIds });
+  runPipeline(job, id, { ...body, gtmIds });
   return job;
 }
 
@@ -236,15 +243,17 @@ function startTranslateJob(
   return job;
 }
 
-async function startRetryJob(runId: string, body: { engine?: EngineId; model?: string; effort?: string }): Promise<Job> {
+async function startRetryJob(runId: string, body: { engine?: EngineId; model?: string; effort?: string; gtmIds?: string[] }): Promise<Job> {
   const bundle = await loadRun(runId);
   const meta = await loadRunMeta(runId);
+  // A retry reuses the GTM container ids the user supplied for the original run.
+  const gtmIds = normalizeGtmIds(body.gtmIds ?? meta.gtmIds ?? bundle.gtmIds);
   const engine = (body.engine || meta.lastEngine || "anthropic-api") as EngineId;
   const model = body.model ?? meta.lastModel;
   const effort = body.effort ?? meta.lastEffort;
   const job: Job = { id: randomUUID().slice(0, 8), events: [], listeners: new Set(), done: false, abort: new AbortController() };
   jobs.set(job.id, job);
-  await saveRun(bundle, { id: runId, status: "running", engine, model, effort });
+  await saveRun(bundle, { id: runId, status: "running", engine, model, effort, gtmIds });
   // The English report is already saved and only the Arabic translation is missing:
   // retry the translation instead of paying for the whole report again.
   const saved = await loadReport(runId);
@@ -263,6 +272,7 @@ async function startRetryJob(runId: string, body: { engine?: EngineId; model?: s
     handles: bundle.discovered?.socials,
     resumeFrom: bundle,
     failedStage: meta.failedStage,
+    gtmIds,
   });
   return job;
 }

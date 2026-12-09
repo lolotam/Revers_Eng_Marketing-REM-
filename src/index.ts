@@ -35,6 +35,8 @@ export interface RunOptions {
   maxCredits?: number;
   /** Override discovered handles, e.g. { tiktok: "notionhq" }. */
   handles?: Ctx["found"]["socials"];
+  /** GTM container ids to scan when the homepage blocks the server IP (max 2, validated). */
+  gtmIds?: string[];
   log?: (msg: string) => void;
   /** Structured progress for UIs: website first, then the areas in parallel. */
   onStage?: (stage: "website" | Area, state: "start" | "done" | "error", detail?: string) => void;
@@ -62,9 +64,30 @@ export interface EvidenceBundle {
   content: ContentItem[];
   /** Brand logo (best first, UI falls through on load errors) and ranked founders. */
   identity: { logo?: string; logos: LogoCandidate[]; founders: Founder[] };
+  /** GTM container ids the user supplied for this run (kept so a retry reuses them). */
+  gtmIds?: string[];
 }
 
 export const VERSION = "0.1.0";
+
+/**
+ * GTM container ids the user can supply by hand (when the site blocks our server IP).
+ * Trimmed, upper-cased, validated against /^GTM-[A-Z0-9]{4,9}$/, deduped, max 2.
+ * Anything else is dropped silently — we never pass a raw string to a fetch.
+ */
+export function normalizeGtmIds(input: unknown): string[] {
+  const raw: unknown[] = Array.isArray(input) ? input : typeof input === "string" ? [input] : [];
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    for (const part of item.split(/[\s,]+/)) {
+      const id = part.trim().toUpperCase();
+      if (!/^GTM-[A-Z0-9]{4,9}$/.test(id)) continue;
+      if (!out.includes(id)) out.push(id);
+    }
+  }
+  return out.slice(0, 2);
+}
 
 export async function reverseEngineer(input: string, opts: RunOptions = {}): Promise<EvidenceBundle> {
   const prev = opts.resumeFrom;
@@ -72,11 +95,13 @@ export async function reverseEngineer(input: string, opts: RunOptions = {}): Pro
   const store = new EvidenceStore();
   const sc = scrapeCreatorsFromEnv(opts.maxCredits ?? Number(process.env.REM_MAX_CREDITS ?? 50));
   const log = opts.log ?? (() => {});
+  const manualGtmIds = normalizeGtmIds(opts.gtmIds);
   const ctx: Ctx = {
     target,
     store,
     sc,
     log,
+    manualGtmIds,
     content: prev?.content ? [...prev.content] : [],
     found: prev?.discovered
       ? {
@@ -129,6 +154,7 @@ export async function reverseEngineer(input: string, opts: RunOptions = {}): Pro
         logos,
         founders: (store.bySource("founders")[0]?.data as Founder[] | undefined) ?? mergeFounders(ctx.found.founderHints),
       },
+      ...(manualGtmIds.length ? { gtmIds: manualGtmIds } : {}),
     };
   };
 

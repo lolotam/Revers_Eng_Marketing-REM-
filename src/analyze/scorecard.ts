@@ -59,6 +59,12 @@ export function scorecard(store: EvidenceStore): ChannelScore[] {
 
   pixelOnly("paid_tiktok", "tiktok_pixel", "TikTok Pixel installed");
   pixelOnly("paid_reddit", "reddit_pixel", "Reddit Pixel installed");
+  pixelOnly("paid_snapchat", "snap_pixel", "Snap Pixel installed");
+  pixelOnly("paid_x", "x_pixel", "X Pixel installed");
+  // Programmatic (Criteo / DV360 / RTB House): no public ad library, so the tag is the signal.
+  const programmatic = [...pixels, ...tags].filter(t => t.implies === "paid_programmatic");
+  if (programmatic.length) set("paid_programmatic", "likely", 1, `${programmatic.map(t => t.name).join(", ")} (no ad-library confirmation)`, [tracking]);
+  else set("paid_programmatic", "unknown", 0, "Not checked", [tracking]);
 
   function pixelOnly(channel: Channel, pixel: string, label: string, ev?: Evidence) {
     if (has(pixel)) set(channel, "likely", 1, `${label} (no ad-library confirmation)`, [tracking, ev]);

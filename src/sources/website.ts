@@ -1,5 +1,5 @@
 import type { Ctx } from "../context.js";
-import { clip, fetchText } from "../http.js";
+import { clip, fetchText, type FetchedPage } from "../http.js";
 import { brandFromDomain } from "../target.js";
 import { extractAppIds, extractFounderNames, extractPeople, extractSocials, extractUtms, pageFacts, pickKeyPages, pricingSignals, visibleText } from "./html.js";
 import { detectTags, mergeTags, type DetectedTag } from "./tracking.js";
@@ -13,12 +13,32 @@ const PROOF = [
   /\d(?:\.\d)?\s?(?:stars?|★)[^.]{0,40}(?:reviews|ratings)/i,
 ];
 
+/** Homepage statuses that mean "the site blocked us", not "the page is gone". */
+const BLOCKED_STATUSES = new Set([403, 405, 503]);
+
 export async function collectWebsite(ctx: Ctx): Promise<void> {
   const { target, store } = ctx;
   if (!target.url) throw new Error("no website URL for this target");
+  // GTM container ids the user supplied by hand (used when the homepage blocks our server IP).
+  const manualIds = ctx.manualGtmIds ?? [];
 
-  const home = await fetchText(target.url);
-  if (home.status >= 400) throw new Error(`homepage returned HTTP ${home.status}`);
+  // A blocked homepage (Cloudflare / WAF) must not kill the run: with a supplied GTM id we
+  // still read the tags from that container, and the other areas keep running.
+  let home: FetchedPage;
+  try {
+    home = await fetchText(target.url);
+  } catch (err) {
+    if (!manualIds.length) throw new Error(`homepage request failed — ${errMsg(err)}`);
+    await collectFromSuppliedGtm(ctx, target.url, manualIds, `request failed (${errMsg(err)})`);
+    return;
+  }
+  if (home.status >= 400) {
+    if (manualIds.length && BLOCKED_STATUSES.has(home.status)) {
+      await collectFromSuppliedGtm(ctx, target.url, manualIds, `HTTP ${home.status}`);
+      return;
+    }
+    throw new Error(`homepage returned HTTP ${home.status} — blocked by site WAF/Cloudflare from the server IP; run locally or provide the GTM container ID`);
+  }
   const finalUrl = home.finalUrl;
   // Follow the redirect: ads, SEO and history should look at the domain they actually use.
   const finalHost = new URL(finalUrl).hostname.replace(/^www\./, "").toLowerCase();
@@ -81,9 +101,9 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
   if (utms.length)
     store.add({ source: "website", kind: "observation", title: `${utms.length} tagged links (utm/ref) on homepage`, url: finalUrl, data: utms });
 
-  // Tracking: page HTML + GTM containers + main SPA bundles (pixels/SDKs are often inside GTM or _app.js).
+  // Tracking: page HTML + GTM containers (found on the page or supplied by the user) + main SPA bundles.
   let tags = detectTags(home.body);
-  const gtmIds = tags.find(t => t.id === "gtm")?.ids ?? [];
+  const pageGtmIds = tags.find(t => t.id === "gtm")?.ids ?? [];
   const bundleUrls = [...home.body.matchAll(/<script[^>]*\bsrc=["']([^"']+\.js(?:\?[^"']*)?)["']/gi)]
     .map(m => {
       try {
@@ -95,12 +115,7 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
     .filter(u => u && (u.includes("/_app") || u.includes("/main") || u.includes("/app-") || u.includes("theme") || u.includes("scripts.js")))
     .slice(0, 2);
   const [containers, bundles] = await Promise.all([
-    Promise.allSettled(
-      gtmIds.slice(0, 2).map(async id => {
-        const r = await fetchText(`https://www.googletagmanager.com/gtm.js?id=${id}`, { timeoutMs: 12_000 });
-        return r.status === 200 ? detectTags(r.body, id) : [];
-      }),
-    ),
+    scanGtmContainers([...new Set([...pageGtmIds.slice(0, 2), ...manualIds])], manualIds),
     Promise.allSettled(
       bundleUrls.map(async u => {
         const r = await fetchText(u, { timeoutMs: 12_000, maxBytes: 2_500_000 });
@@ -108,23 +123,16 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
       }),
     ),
   ]);
-  const extraGtm = bundles.flatMap(b => (b.status === "fulfilled" ? b.value.find(t => t.id === "gtm")?.ids ?? [] : [])).filter(id => !gtmIds.includes(id));
-  if (extraGtm.length) {
-    gtmIds.push(...extraGtm);
-    const more = await Promise.allSettled(
-      extraGtm.slice(0, 2).map(async id => {
-        const r = await fetchText(`https://www.googletagmanager.com/gtm.js?id=${id}`, { timeoutMs: 12_000 });
-        return r.status === 200 ? detectTags(r.body, id) : [];
-      }),
-    );
-    containers.push(...more);
-  }
+  const extraGtm = bundles.flatMap(b => (b.status === "fulfilled" ? b.value.find(t => t.id === "gtm")?.ids ?? [] : [])).filter(id => !pageGtmIds.includes(id) && !manualIds.includes(id));
+  if (extraGtm.length) containers.push(...(await scanGtmContainers(extraGtm.slice(0, 2))));
+  const gtmIds = [...new Set([...pageGtmIds, ...manualIds, ...extraGtm])];
   tags = mergeTags(
     tags,
-    ...containers.flatMap(c => (c.status === "fulfilled" ? [c.value.filter(t => t.id !== "gtm")] : [])),
+    ...containers.map(c => c.filter(t => t.id !== "gtm")),
     ...bundles.flatMap(b => (b.status === "fulfilled" ? [b.value] : [])),
   );
-  addTracking(ctx, tags, finalUrl, gtmIds);
+  addTracking(ctx, tags, finalUrl, gtmIds, manualIds);
+  registerPixelUnknowns(ctx, tags, true);
 
   // Key pages: pricing / about / affiliate / demo tell monetization + motion.
   const keyPages = pickKeyPages(finalUrl, facts.links);
@@ -162,14 +170,18 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
   });
 }
 
-function addTracking(ctx: Ctx, tags: DetectedTag[], url: string, gtmIds: string[]): void {
+function addTracking(ctx: Ctx, tags: DetectedTag[], url: string, gtmIds: string[], manualIds: string[] = []): void {
   const pixels = tags.filter(t => t.category === "ads_pixel" || t.category === "attribution");
   ctx.store.add({
     source: "tracking",
     kind: "observation",
     title: pixels.length ? `Ad/attribution pixels: ${pixels.map(p => p.name).join(", ")}` : "No ad pixels detected on homepage (or loaded server-side)",
     url,
-    data: { pixels, gtmContainersScanned: gtmIds.slice(0, 2) },
+    data: {
+      pixels,
+      gtmContainersScanned: gtmIds.slice(0, 4),
+      ...(manualIds.length ? { supplied: "user", suppliedGtmIds: manualIds } : {}),
+    },
   });
   const rest = tags.filter(t => !pixels.includes(t));
   if (rest.length) {
@@ -177,6 +189,48 @@ function addTracking(ctx: Ctx, tags: DetectedTag[], url: string, gtmIds: string[
     for (const t of rest) (byCat[t.category] ??= []).push(t.name + (t.ids.length ? ` (${t.ids.join(", ")})` : ""));
     ctx.store.add({ source: "tracking", kind: "observation", title: `Marketing stack: ${rest.map(t => t.name).join(", ")}`, url, data: { byCategory: byCat, tags: rest } });
   }
+}
+
+/**
+ * The homepage is blocked but the user gave us a GTM container id: read the tags out of it,
+ * record that the homepage evidence is missing, and let the other areas keep running.
+ */
+async function collectFromSuppliedGtm(ctx: Ctx, url: string, manualIds: string[], detail: string): Promise<void> {
+  ctx.store.unknown({
+    channel: "website",
+    reason: `Homepage blocked (${detail}) — likely WAF/Cloudflare blocking the server IP; run locally for full homepage evidence`,
+    manualCheck: url,
+  });
+  const containers = await scanGtmContainers(manualIds, manualIds);
+  const tags = mergeTags(...containers.map(c => c.filter(t => t.id !== "gtm")));
+  addTracking(ctx, tags, url, manualIds, manualIds);
+  registerPixelUnknowns(ctx, tags, false);
+}
+
+/** Fetch GTM containers and return the tags found in each. Tags only visible in a user-supplied container are marked. */
+async function scanGtmContainers(ids: string[], manualIds: string[] = []): Promise<DetectedTag[][]> {
+  const settled = await Promise.allSettled(
+    ids.map(async id => {
+      const r = await fetchText(`https://www.googletagmanager.com/gtm.js?id=${id}`, { timeoutMs: 12_000 });
+      if (r.status !== 200) return [];
+      const tags = detectTags(r.body, id);
+      return manualIds.includes(id) ? tags.map(t => ({ ...t, supplied: "user" as const })) : tags;
+    }),
+  );
+  return settled.flatMap(s => (s.status === "fulfilled" ? [s.value] : []));
+}
+
+/** A pixel we did not find is an Unknown, never "they don't run ads" (evidence contract). */
+function registerPixelUnknowns(ctx: Ctx, tags: DetectedTag[], homepageSeen: boolean): void {
+  const ids = new Set(tags.map(t => t.id));
+  const where = homepageSeen ? "on the homepage or in its GTM container" : "in the supplied GTM container (the homepage was blocked)";
+  if (!ids.has("snap_pixel")) ctx.store.unknown({ channel: "paid_snapchat", reason: `No Snap Pixel found ${where}; check the Snap Ads Gallery by hand`, manualCheck: "https://adsgallery.snap.com/" });
+  if (!ids.has("x_pixel")) ctx.store.unknown({ channel: "paid_x", reason: `No X pixel found ${where}; check the X Ads Repository by hand`, manualCheck: "https://ads.x.com/ads-repository" });
+  if (!tags.some(t => t.implies === "paid_programmatic")) ctx.store.unknown({ channel: "paid_programmatic", reason: `No programmatic tag (Criteo / DV360 / RTB House) found ${where}; programmatic buys have no public ad library` });
+}
+
+function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 function detectCountryHint(domain: string | undefined, rawHtml: string, text: string, socials: Record<string, string | undefined>): string | undefined {

@@ -36,6 +36,8 @@ export interface Ctx {
   found: Discovered;
   content: ContentItem[];
   log: (msg: string) => void;
+  /** GTM container ids the user supplied by hand (scanned when the homepage blocks our server). */
+  manualGtmIds?: string[];
 }
 
 /** Attach items to the evidence that summarizes them, dropping duplicates. */

@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { synthesize } from "./analyze/synthesize.js";
 import { applyConfig } from "./config.js";
-import { AREAS, reverseEngineer, VERSION, type Area } from "./index.js";
+import { AREAS, normalizeGtmIds, reverseEngineer, VERSION, type Area } from "./index.js";
 import { renderMarkdown } from "./report/markdown.js";
 import { validateReport } from "./report/validate.js";
 
@@ -34,6 +34,7 @@ Options
   --out <dir>               output folder (default ./rem-reports/<domain>-<date>)
   --only <areas>            comma list: ${AREAS.join(",")}
   --handle <platform=name>  override a discovered handle, e.g. --handle tiktok=notionhq
+  --gtm <id>               GTM container id to scan (repeatable, comma-separated) — use it when the site blocks our server
   --model <id>              Claude model for the report (default claude-opus-5)
   --max-credits <n>         Scrape Creators budget per run (default 50)
   --port <n>                web app port (default 4321)
@@ -82,7 +83,8 @@ async function main(argv: string[]): Promise<number> {
   const handles = Object.fromEntries(([] as string[]).concat(args.handle ?? []).map(h => h.split("=") as [string, string]).filter(([k, v]) => k && v));
 
   const t0 = Date.now();
-  const bundle = await reverseEngineer(cmd, { only, handles, maxCredits: args["max-credits"] ? Number(args["max-credits"]) : undefined, log });
+  const gtmIds = normalizeGtmIds(args.gtm ?? []);
+  const bundle = await reverseEngineer(cmd, { only, handles, gtmIds, maxCredits: args["max-credits"] ? Number(args["max-credits"]) : undefined, log });
   log(`✓ ${bundle.evidence.length} evidence items, ${bundle.unknowns.length} unknowns in ${((Date.now() - t0) / 1000).toFixed(1)}s${bundle.credits.scrapecreators != null ? ` (${bundle.credits.scrapecreators} credits)` : ""}`);
 
   if (args.json) {
@@ -187,7 +189,7 @@ function parseArgs(argv: string[]): Args {
       else {
         const v = inline ?? argv[++i];
         if (v === undefined) throw new Error(`--${k} needs a value`);
-        out[k] = k === "handle" ? [...(out.handle ?? []), v] : v;
+        out[k] = k === "handle" || k === "gtm" ? [...(out[k] ?? []), v] : v;
       }
     } else out._.push(a);
   }

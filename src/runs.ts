@@ -27,6 +27,7 @@ function ensureColumns(db: DatabaseSync): void {
     ["last_model", "TEXT"],
     ["last_effort", "TEXT"],
     ["report_md_ar", "TEXT"],
+    ["gtm_ids", "TEXT"],
   ];
   for (const [col, def] of additions) {
     if (!cols.has(col)) db.exec(`ALTER TABLE runs ADD COLUMN ${col} ${def};`);
@@ -142,6 +143,8 @@ export interface SaveRunMeta {
   engine?: string;
   model?: string;
   effort?: string;
+  /** GTM container ids the user supplied for this run (kept so a retry reuses them). */
+  gtmIds?: string[];
 }
 
 export async function saveRun(bundle: EvidenceBundle, meta: SaveRunMeta = {}): Promise<{ id: string; path: string }> {
@@ -150,8 +153,8 @@ export async function saveRun(bundle: EvidenceBundle, meta: SaveRunMeta = {}): P
   const json = JSON.stringify(bundle, null, 2);
   const status = meta.status ?? "done";
   db.prepare(`
-    INSERT INTO runs (id, brand, domain, generated_at, evidence_count, logo, bundle_json, status, failed_stage, error_message, last_engine, last_model, last_effort, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO runs (id, brand, domain, generated_at, evidence_count, logo, bundle_json, status, failed_stage, error_message, last_engine, last_model, last_effort, gtm_ids, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       brand = excluded.brand,
       domain = excluded.domain,
@@ -165,6 +168,7 @@ export async function saveRun(bundle: EvidenceBundle, meta: SaveRunMeta = {}): P
       last_engine = COALESCE(excluded.last_engine, runs.last_engine),
       last_model = COALESCE(excluded.last_model, runs.last_model),
       last_effort = COALESCE(excluded.last_effort, runs.last_effort),
+      gtm_ids = COALESCE(excluded.gtm_ids, runs.gtm_ids),
       updated_at = excluded.updated_at
   `).run(
     id,
@@ -180,6 +184,7 @@ export async function saveRun(bundle: EvidenceBundle, meta: SaveRunMeta = {}): P
     meta.engine ?? null,
     meta.model ?? null,
     meta.effort ?? null,
+    meta.gtmIds?.length ? JSON.stringify(meta.gtmIds) : null,
     Date.now(),
   );
   return { id, path: DB_PATH };
@@ -296,13 +301,14 @@ export interface RunMeta {
   lastEngine?: string;
   lastModel?: string;
   lastEffort?: string;
+  gtmIds?: string[];
 }
 
 export async function loadRunMeta(id: string): Promise<RunMeta> {
   const cleanId = safe(id);
   const db = openDb();
   const row = db
-    .prepare("SELECT status, failed_stage, error_message, last_engine, last_model, last_effort FROM runs WHERE id = ?")
+    .prepare("SELECT status, failed_stage, error_message, last_engine, last_model, last_effort, gtm_ids FROM runs WHERE id = ?")
     .get(cleanId) as
     | {
         status: string | null;
@@ -311,6 +317,7 @@ export async function loadRunMeta(id: string): Promise<RunMeta> {
         last_engine: string | null;
         last_model: string | null;
         last_effort: string | null;
+        gtm_ids: string | null;
       }
     | undefined;
   if (!row) return { status: "done" };
@@ -321,7 +328,17 @@ export async function loadRunMeta(id: string): Promise<RunMeta> {
     ...(row.last_engine ? { lastEngine: row.last_engine } : {}),
     ...(row.last_model ? { lastModel: row.last_model } : {}),
     ...(row.last_effort ? { lastEffort: row.last_effort } : {}),
+    ...(row.gtm_ids ? { gtmIds: parseGtmIds(row.gtm_ids) } : {}),
   };
+}
+
+function parseGtmIds(raw: string): string[] {
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function loadReport(id: string): Promise<{ markdown: string; markdownAr?: string; engine?: string; model?: string } | null> {
