@@ -55,7 +55,7 @@ function bundleView(b: EvidenceBundle) {
   };
 }
 
-async function startJob(body: { url: string; engine: EngineId; model?: string; only?: Area[]; handles?: Record<string, string> }): Promise<Job> {
+async function startJob(body: { url: string; engine: EngineId; model?: string; effort?: string; only?: Area[]; handles?: Record<string, string> }): Promise<Job> {
   const job: Job = { id: randomUUID().slice(0, 8), events: [], listeners: new Set(), done: false, abort: new AbortController() };
   jobs.set(job.id, job);
   void (async () => {
@@ -78,6 +78,7 @@ async function startJob(body: { url: string; engine: EngineId; model?: string; o
         emit(job, { type: "stage", stage: "write", state: "start" });
         const res = await writeReport(body.engine, bundle, {
           model: body.model || undefined,
+          effort: body.effort || undefined,
           signal: job.abort.signal,
           onText: delta => emit(job, { type: "delta", text: delta, replace: body.engine === "codex" }),
           onStatus: msg => emit(job, { type: "status", msg }),
@@ -318,6 +319,7 @@ export function startWeb(port: number): Promise<string> {
         return json(res, 200, {
           version: VERSION,
           auth: { enabled: auth.enabled, ...(auth.email ? { email: auth.email } : {}) },
+          defaultEngine: process.env.REM_DEFAULT_ENGINE || cfg.defaultEngine || undefined,
           engines: await detectEngines(),
           scrapecreators: { set: Boolean(process.env.SCRAPECREATORS_API_KEY || process.env.SCRAPE_CREATORS_API_KEY), fromConfig: Boolean(cfg.scrapecreatorsKey) },
           areas: AREAS,
@@ -325,7 +327,11 @@ export function startWeb(port: number): Promise<string> {
       }
       if (req.method === "POST" && path === "/api/settings") {
         const body = await readBody(req);
-        if (typeof body.scrapecreatorsKey === "string") writeConfig({ scrapecreatorsKey: body.scrapecreatorsKey.trim() });
+        const patch: Record<string, string> = {};
+        for (const k of ["scrapecreatorsKey", "defaultEngine", "claudeModel", "claudeEffort", "codexModel", "codexEffort", "anthropicModel", "anthropicEffort"] as const) {
+          if (typeof body[k] === "string") patch[k] = body[k].trim();
+        }
+        if (Object.keys(patch).length) writeConfig(patch);
         return json(res, 200, { ok: true });
       }
       if (req.method === "GET" && path === "/api/runs") return json(res, 200, await listRuns());

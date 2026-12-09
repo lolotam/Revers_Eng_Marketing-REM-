@@ -53,7 +53,7 @@ body {
   letter-spacing: -0.15px;
   -webkit-font-smoothing: antialiased;
 }
-button, input { font: inherit; color: inherit; letter-spacing: inherit; }
+button, input, select { font: inherit; color: inherit; letter-spacing: inherit; }
 a { color: inherit; }
 .mono { font-family: "Geist Mono", ui-monospace, monospace; }
 
@@ -129,6 +129,12 @@ h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.04; letter-spacing: -1.6p
 .engine[disabled] { opacity: .45; cursor: not-allowed; }
 .engine strong { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 14px; }
 .engine span { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.35; }
+.model-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: -16px 0 28px; padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.select-wrap { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 190px; }
+.select-wrap label { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--faint); font-weight: 600; }
+.select-wrap select { height: 36px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg); padding: 0 10px; font-size: 13.5px; outline: none; cursor: pointer; }
+.select-wrap select:focus { border-color: var(--accent); }
+.saved-badge { font-size: 12px; color: var(--ok); padding-bottom: 8px; min-width: 56px; text-align: right; }
 .banner {
   display: flex; gap: 12px; align-items: center; justify-content: space-between;
   padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--border); color: var(--muted); font-size: 13px; margin-bottom: 28px;
@@ -340,6 +346,17 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
 
   <p class="label">Who writes the report</p>
   <div class="engines" id="engines" role="radiogroup"></div>
+  <div class="model-row" id="modelRow" hidden>
+    <div class="select-wrap" id="modelWrap">
+      <label for="modelSelect">Model</label>
+      <select id="modelSelect"></select>
+    </div>
+    <div class="select-wrap" id="effortWrap" hidden>
+      <label for="effortSelect">Effort</label>
+      <select id="effortSelect"></select>
+    </div>
+    <span class="saved-badge" id="modelSaved" hidden>Saved ✓</span>
+  </div>
 
   <div class="banner" id="keyBanner" hidden>
     <span>Without a Scrape Creators key you still get website, pixels, SEO, history and app data. Add one to unlock ad libraries, social stats and founders.</span>
@@ -434,7 +451,7 @@ const LABELS = {
   lifecycle: "Lifecycle", affiliate: "Affiliate", sales_led: "Sales-led",
 };
 const STAGES = [["website", "Website & pixels"], ["seo", "SEO & AI search"], ["history", "Positioning history"], ["apps", "Apps & launches"], ["paid", "Ad libraries"], ["social", "Organic social"], ["founders", "Founders"], ["community", "Community"], ["write", "Writing the playbook"]];
-let status = null, engine = null, state = null, es = null;
+let status = null, engine = null, selectedModel = "", selectedEffort = "", state = null, es = null;
 const PLATFORMS = {
   meta_ads: ["Meta ads", "#1877f2"], apple_ads: ["Apple Search Ads", "#0071e3"], tiktok: ["TikTok", "#ff0050"], instagram: ["Instagram", "#d62976"], youtube: ["YouTube", "#ff0000"],
   x: ["X", "#6b7280"], linkedin: ["LinkedIn", "#0a66c2"], reddit: ["Reddit", "#ff4500"], google_ads: ["Google ads", "#34a853"], linkedin_ads: ["LinkedIn ads", "#004182"],
@@ -490,8 +507,79 @@ $("#logoutBtn").addEventListener("click", async () => {
   location.replace("/login");
 });
 
+function engineConfigKeys(engId) {
+  if (engId === "claude-code") return { model: "claudeModel", effort: "claudeEffort" };
+  if (engId === "codex") return { model: "codexModel", effort: "codexEffort" };
+  if (engId === "anthropic-api") return { model: "anthropicModel", effort: "anthropicEffort" };
+  return null;
+}
+
+function currentEngineInfo() {
+  return status?.engines?.find(e => e.id === engine) || null;
+}
+
+function renderEffortSelect(eng, modelId, preferredEffort) {
+  const m = (eng.models || []).find(x => x.id === modelId);
+  const efforts = (m?.efforts && m.efforts.length ? m.efforts : eng.efforts) || [];
+  if (!modelId || !efforts.length) {
+    selectedEffort = "";
+    $("#effortWrap").hidden = true;
+    return;
+  }
+  const saved = preferredEffort || load(`rem.effort.${eng.id}`) || eng.defaultEffort || efforts[0];
+  selectedEffort = efforts.includes(saved) ? saved : efforts[0];
+  $("#effortSelect").innerHTML = efforts.map(lv => `<option value="${esc(lv)}"${lv === selectedEffort ? " selected" : ""}>${esc(lv)}</option>`).join("");
+  $("#effortWrap").hidden = false;
+}
+
+function renderModelRow(showEffort = true) {
+  const eng = currentEngineInfo();
+  if (!eng || !eng.models?.length || eng.id === "none") {
+    selectedModel = "";
+    selectedEffort = "";
+    $("#modelRow").hidden = true;
+    $("#effortWrap").hidden = true;
+    return;
+  }
+  const savedModel = load(`rem.model.${eng.id}`) || eng.defaultModel || eng.models[0].id;
+  selectedModel = eng.models.some(m => m.id === savedModel) ? savedModel : eng.models[0].id;
+  $("#modelSelect").innerHTML = eng.models.map(m => `<option value="${esc(m.id)}"${m.id === selectedModel ? " selected" : ""}>${esc(m.label)}</option>`).join("");
+  $("#modelRow").hidden = false;
+  if (showEffort && selectedModel) renderEffortSelect(eng, selectedModel);
+  else $("#effortWrap").hidden = true;
+}
+
+async function saveDefaults() {
+  store("rem.engine", engine);
+  const keys = engineConfigKeys(engine);
+  const payload = { defaultEngine: engine };
+  if (keys) {
+    if (selectedModel) {
+      store(`rem.model.${engine}`, selectedModel);
+      payload[keys.model] = selectedModel;
+      const eng = currentEngineInfo();
+      if (eng) eng.defaultModel = selectedModel;
+    }
+    if (selectedEffort) {
+      store(`rem.effort.${engine}`, selectedEffort);
+      payload[keys.effort] = selectedEffort;
+      const eng = currentEngineInfo();
+      if (eng) eng.defaultEffort = selectedEffort;
+    }
+  }
+  try {
+    await api("/api/settings", { method: "POST", body: JSON.stringify(payload) });
+    const badge = $("#modelSaved");
+    badge.hidden = false;
+    clearTimeout(saveDefaults.t);
+    saveDefaults.t = setTimeout(() => { badge.hidden = true; }, 1600);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
 function renderEngines() {
-  const saved = load("rem.engine");
+  const saved = status.defaultEngine || load("rem.engine");
   const avail = status.engines.filter(e => e.available);
   engine = (avail.find(e => e.id === saved) || avail[0]).id;
   $("#engines").innerHTML = status.engines.map(e => `
@@ -499,14 +587,28 @@ function renderEngines() {
       <strong>${e.available ? '<span class="dot on"></span>' : '<span class="dot"></span>'}${esc(e.label)}</strong>
       <span>${esc(e.detail)}</span>
     </button>`).join("");
+  renderModelRow(true);
 }
 
 $("#engines").addEventListener("click", e => {
   const b = e.target.closest("[data-engine]");
   if (!b || b.disabled) return;
   engine = b.dataset.engine;
-  store("rem.engine", engine);
   document.querySelectorAll("[data-engine]").forEach(x => x.setAttribute("aria-checked", String(x === b)));
+  renderModelRow(true);
+  void saveDefaults();
+});
+
+$("#modelSelect").addEventListener("change", () => {
+  selectedModel = $("#modelSelect").value;
+  const eng = currentEngineInfo();
+  if (eng) renderEffortSelect(eng, selectedModel, selectedEffort);
+  void saveDefaults();
+});
+
+$("#effortSelect").addEventListener("change", () => {
+  selectedEffort = $("#effortSelect").value;
+  void saveDefaults();
 });
 
 async function renderRecent() {
@@ -529,7 +631,7 @@ $("#form").addEventListener("submit", async e => {
   if (!url) return $("#url").focus();
   $("#go").disabled = true;
   try {
-    const { jobId } = await api("/api/runs", { method: "POST", body: JSON.stringify({ url, engine }) });
+    const { jobId } = await api("/api/runs", { method: "POST", body: JSON.stringify({ url, engine, model: selectedModel || undefined, effort: selectedEffort || undefined }) });
     location.hash = `#/job/${jobId}`;
   } catch (err) { toast(err.message); }
   finally { $("#go").disabled = false; }

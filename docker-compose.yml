@@ -19,8 +19,19 @@ services:
       REM_AUTH_EMAIL: "${REM_AUTH_EMAIL:-}"
       REM_AUTH_PASSWORD: "${REM_AUTH_PASSWORD:-}"
       REM_AUTH_SECRET: "${REM_AUTH_SECRET:-}"
-      # Optional:
+      # Subscription CLIs inside Docker (optional — run `claude setup-token` / encode ~/.codex/auth.json):
+      CLAUDE_CODE_OAUTH_TOKEN: "${CLAUDE_CODE_OAUTH_TOKEN:-}"
+      CODEX_AUTH_JSON: "${CODEX_AUTH_JSON:-}"
+      # Optional default engine, models, and reasoning effort:
+      REM_DEFAULT_ENGINE: "${REM_DEFAULT_ENGINE:-}"
       REM_MODEL: "${REM_MODEL:-}"
+      REM_EFFORT: "${REM_EFFORT:-}"
+      REM_CLAUDE_MODEL: "${REM_CLAUDE_MODEL:-}"
+      REM_CLAUDE_EFFORT: "${REM_CLAUDE_EFFORT:-}"
+      REM_CODEX_MODEL: "${REM_CODEX_MODEL:-}"
+      REM_CODEX_EFFORT: "${REM_CODEX_EFFORT:-}"
+      REM_ANTHROPIC_MODEL: "${REM_ANTHROPIC_MODEL:-}"
+      REM_ANTHROPIC_EFFORT: "${REM_ANTHROPIC_EFFORT:-}"
       REM_MAX_CREDITS: "${REM_MAX_CREDITS:-50}"
     volumes:
       - rem_data:/data

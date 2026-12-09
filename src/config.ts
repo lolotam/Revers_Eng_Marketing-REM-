@@ -1,4 +1,4 @@
-// Local user config (~/.config/reverse-engineer-marketing/config.json), written by the web UI.
+// Local user config ($REM_CONFIG_DIR/config.json), written by the web UI.
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +8,13 @@ const FILE = join(DIR, "config.json");
 
 export interface UserConfig {
   scrapecreatorsKey?: string;
+  defaultEngine?: string;
+  claudeModel?: string;
+  claudeEffort?: string;
+  codexModel?: string;
+  codexEffort?: string;
+  anthropicModel?: string;
+  anthropicEffort?: string;
 }
 
 export function readConfig(): UserConfig {
@@ -28,8 +35,19 @@ export function writeConfig(patch: UserConfig): UserConfig {
   return next;
 }
 
+function setEnv(key: string, val: string | undefined, override: boolean): void {
+  if (val && (override || !process.env[key])) process.env[key] = val;
+  else if (override && !val) delete process.env[key];
+}
+
 /** Env vars win over the config file unless `override` (set from the UI just now). */
 export function applyConfig(cfg = readConfig(), override = false): void {
-  if (cfg.scrapecreatorsKey && (override || !process.env.SCRAPECREATORS_API_KEY)) process.env.SCRAPECREATORS_API_KEY = cfg.scrapecreatorsKey;
-  if (override && !cfg.scrapecreatorsKey) delete process.env.SCRAPECREATORS_API_KEY;
+  setEnv("SCRAPECREATORS_API_KEY", cfg.scrapecreatorsKey, override);
+  setEnv("REM_DEFAULT_ENGINE", cfg.defaultEngine, override);
+  setEnv("REM_CLAUDE_MODEL", cfg.claudeModel, override);
+  setEnv("REM_CLAUDE_EFFORT", cfg.claudeEffort, override);
+  setEnv("REM_CODEX_MODEL", cfg.codexModel, override);
+  setEnv("REM_CODEX_EFFORT", cfg.codexEffort, override);
+  setEnv("REM_ANTHROPIC_MODEL", cfg.anthropicModel, override);
+  setEnv("REM_ANTHROPIC_EFFORT", cfg.anthropicEffort, override);
 }

@@ -20,16 +20,21 @@ ENV NODE_ENV=production \
     REM_PORT=4321 \
     REM_BIND_HOST=0.0.0.0 \
     REM_CACHE_DIR=/data/cache \
-    REM_CONFIG_DIR=/data/config
+    REM_CONFIG_DIR=/data/config \
+    CLAUDE_CONFIG_DIR=/data/claude \
+    CODEX_HOME=/data/codex
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm ci --omit=dev && npm install -g @anthropic-ai/claude-code @openai/codex && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/harness ./harness
 COPY --from=builder /app/web ./web
 
-RUN mkdir -p /data/cache /data/config && chown -R node:node /app /data
+RUN mkdir -p /data/cache /data/config /data/claude /data/codex && \
+    ln -s /data/claude /home/node/.claude && \
+    ln -s /data/codex /home/node/.codex && \
+    chown -R node:node /app /data /home/node/.claude /home/node/.codex
 
 USER node
 EXPOSE 4321

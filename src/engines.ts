@@ -1,38 +1,231 @@
 // Report writers. "claude-code" and "codex" run the locally installed CLIs,
 // so the report is billed to the user's Claude or ChatGPT subscription, not an
 // API key. API keys are stripped from their env so the subscription login wins.
+import Anthropic from "@anthropic-ai/sdk";
 import { spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { synthesize, userPrompt } from "./analyze/synthesize.js";
+import { DEFAULT_EFFORT, DEFAULT_MODEL, synthesize, userPrompt } from "./analyze/synthesize.js";
 import { loadHarness, systemPrompt } from "./harness.js";
 import type { EvidenceBundle } from "./index.js";
 
 export type EngineId = "claude-code" | "codex" | "anthropic-api" | "none";
+
+export interface ModelOption {
+  id: string;
+  label: string;
+  efforts?: string[];
+}
 
 export interface EngineInfo {
   id: EngineId;
   label: string;
   available: boolean;
   detail: string;
+  models?: ModelOption[];
+  efforts?: string[];
+  defaultModel?: string;
+  defaultEffort?: string;
+}
+
+const ANTHROPIC_MODELS: ModelOption[] = [
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5 (Recommended)" },
+  { id: "claude-fable-5-2", label: "Claude Fable 5.2 (Max reasoning)" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (Fast & smart)" },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (Fastest)" },
+  { id: "claude-opus-5", label: "Claude Opus 5" },
+];
+const ANTHROPIC_EFFORTS = ["low", "medium", "high", "max"];
+
+const CODEX_MODELS: ModelOption[] = [
+  { id: "gpt-6.2-sol", label: "GPT-6.2-Sol (Recommended)" },
+  { id: "gpt-6.2-astra", label: "GPT-6.2-Astra" },
+  { id: "gpt-6.1-terra", label: "GPT-6.1 Terra" },
+  { id: "gpt-reserve", label: "GPT-Reserve" },
+  { id: "gpt-6.1-sol", label: "GPT-6.1-Sol" },
+  { id: "gpt-6-astra", label: "GPT-6-Astra" },
+  { id: "gpt-6-sol", label: "GPT-6-Sol" },
+  { id: "gpt-6-luna", label: "GPT-6-Luna" },
+  { id: "gpt-5.6-sol", label: "GPT-5.6-Sol" },
+  { id: "gpt-5.6-terra", label: "GPT-5.6-Terra" },
+  { id: "gpt-5.6-luna", label: "GPT-5.6-Luna" },
+];
+const CODEX_EFFORTS = ["low", "medium", "high", "xhigh"];
+
+let anthropicModelsCache: { at: number; models: ModelOption[] } | null = null;
+
+async function fetchAnthropicModels(): Promise<ModelOption[]> {
+  if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) return ANTHROPIC_MODELS;
+  if (anthropicModelsCache && Date.now() - anthropicModelsCache.at < 3_600_000) return anthropicModelsCache.models;
+  try {
+    const client = new Anthropic();
+    const page = await Promise.race([
+      client.models.list({ limit: 50 }),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 4000)),
+    ]);
+    const merged = new Map<string, ModelOption>(ANTHROPIC_MODELS.map(m => [m.id, m]));
+    for (const m of page.data ?? []) {
+      if (!merged.has(m.id)) merged.set(m.id, { id: m.id, label: m.display_name || m.id });
+    }
+    const list = [...merged.values()];
+    anthropicModelsCache = { at: Date.now(), models: list };
+    return list;
+  } catch {
+    return ANTHROPIC_MODELS;
+  }
+}
+
+function readCodexModels(): ModelOption[] {
+  const cachePath = join(codexHome(), "models_cache.json");
+  if (!existsSync(cachePath)) return CODEX_MODELS;
+  try {
+    const parsed = JSON.parse(readFileSync(cachePath, "utf8")) as {
+      models?: Array<{ slug?: string; display_name?: string; supported_reasoning_levels?: Array<{ effort?: string }> }>;
+    };
+    const merged = new Map<string, ModelOption>();
+    for (const m of parsed.models ?? []) {
+      if (!m.slug) continue;
+      const efforts = (m.supported_reasoning_levels ?? []).map(x => x.effort).filter((x): x is string => Boolean(x));
+      merged.set(m.slug, { id: m.slug, label: m.display_name || m.slug, ...(efforts.length ? { efforts } : {}) });
+    }
+    for (const m of CODEX_MODELS) if (!merged.has(m.id)) merged.set(m.id, m);
+    return [...merged.values()];
+  } catch {
+    return CODEX_MODELS;
+  }
+}
+
+function withCustomModel(models: ModelOption[], selected: string | undefined): ModelOption[] {
+  if (!selected || models.some(m => m.id === selected)) return models;
+  return [{ id: selected, label: `${selected} (configured)` }, ...models];
+}
+
+function claudeHome(): string {
+  return process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude");
+}
+
+function codexHome(): string {
+  return process.env.CODEX_HOME || join(homedir(), ".codex");
+}
+
+/** Populate $CODEX_HOME/auth.json from CODEX_AUTH_JSON (raw JSON or base64) for headless containers. */
+function hydrateCodexAuth(): void {
+  const raw = process.env.CODEX_AUTH_JSON?.trim();
+  if (!raw) return;
+  try {
+    const json = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
+    JSON.parse(json);
+    const dir = codexHome();
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, "auth.json");
+    writeFileSync(file, json, { mode: 0o600 });
+    try {
+      chmodSync(file, 0o600);
+    } catch {
+      // ignore on Windows
+    }
+  } catch {
+    // ignore malformed CODEX_AUTH_JSON
+  }
+}
+
+/** Resolve Windows .cmd npm shims to their underlying .exe or node + .js so multiline prompts don't go through cmd.exe. */
+function resolveBin(name: string): { cmd: string; prefixArgs: string[]; shell?: boolean } {
+  if (process.platform !== "win32") return { cmd: name, prefixArgs: [] };
+  const dirs = (process.env.PATH ?? "").split(delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const exe = join(dir, `${name}.exe`);
+    if (existsSync(exe)) return { cmd: exe, prefixArgs: [] };
+    const cmdFile = join(dir, `${name}.cmd`);
+    if (existsSync(cmdFile)) {
+      try {
+        const body = readFileSync(cmdFile, "utf8");
+        const exeMatch = body.match(/%dp0%\\([^"\r\n]+\.exe)/i);
+        if (exeMatch?.[1]) {
+          const target = join(dirname(cmdFile), exeMatch[1]);
+          if (existsSync(target)) return { cmd: target, prefixArgs: [] };
+        }
+        const jsMatch = body.match(/%dp0%\\([^"\r\n]+\.js)/i);
+        if (jsMatch?.[1]) {
+          const target = join(dirname(cmdFile), jsMatch[1]);
+          if (existsSync(target)) return { cmd: process.execPath, prefixArgs: [target] };
+        }
+      } catch {
+        // fall through
+      }
+      return { cmd: cmdFile, prefixArgs: [], shell: true };
+    }
+  }
+  return { cmd: name, prefixArgs: [] };
 }
 
 export async function detectEngines(): Promise<EngineInfo[]> {
-  const [claude, codex] = await Promise.all([version("claude"), version("codex")]);
+  hydrateCodexAuth();
+  const [claude, codex, anthropicModels] = await Promise.all([version("claude"), version("codex"), fetchAnthropicModels()]);
+  const codexModels = readCodexModels();
   const api = Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  const claudeAuthed =
+    process.platform === "win32" ||
+    Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN) ||
+    existsSync(join(claudeHome(), ".credentials.json"));
+  const codexAuthed = existsSync(join(codexHome(), "auth.json"));
+
+  const claudeDefaultModel = process.env.REM_CLAUDE_MODEL || process.env.REM_MODEL || DEFAULT_MODEL;
+  const claudeDefaultEffort = process.env.REM_CLAUDE_EFFORT || process.env.REM_EFFORT || DEFAULT_EFFORT;
+  const codexDefaultModel = process.env.REM_CODEX_MODEL || codexModels[0]?.id || "gpt-6.2-sol";
+  const codexDefaultEffort = process.env.REM_CODEX_EFFORT || "high";
+  const apiDefaultModel = process.env.REM_ANTHROPIC_MODEL || process.env.REM_MODEL || DEFAULT_MODEL;
+  const apiDefaultEffort = process.env.REM_ANTHROPIC_EFFORT || process.env.REM_EFFORT || DEFAULT_EFFORT;
+
   return [
-    { id: "claude-code", label: "Claude Code", available: Boolean(claude), detail: claude ? `${claude} · uses your Claude subscription` : "not installed (npm i -g @anthropic-ai/claude-code)" },
-    { id: "codex", label: "Codex", available: Boolean(codex), detail: codex ? `${codex} · uses your ChatGPT subscription` : "not installed (npm i -g @openai/codex)" },
-    { id: "anthropic-api", label: "Anthropic API", available: api, detail: api ? "ANTHROPIC_API_KEY · billed per token" : "set ANTHROPIC_API_KEY" },
+    {
+      id: "claude-code",
+      label: "Claude Code (Auth Anthropic)",
+      available: Boolean(claude) && claudeAuthed,
+      detail: !claude
+        ? "not installed (npm i -g @anthropic-ai/claude-code)"
+        : claudeAuthed
+          ? `${claude} · uses your Claude subscription`
+          : `${claude} · set CLAUDE_CODE_OAUTH_TOKEN or run claude login`,
+      models: withCustomModel(anthropicModels, claudeDefaultModel),
+      efforts: ANTHROPIC_EFFORTS,
+      defaultModel: claudeDefaultModel,
+      defaultEffort: claudeDefaultEffort,
+    },
+    {
+      id: "codex",
+      label: "Codex (Auth ChatGPT)",
+      available: Boolean(codex) && codexAuthed,
+      detail: !codex
+        ? "not installed (npm i -g @openai/codex)"
+        : codexAuthed
+          ? `${codex} · uses your ChatGPT subscription`
+          : `${codex} · set CODEX_AUTH_JSON or run codex login`,
+      models: withCustomModel(codexModels, codexDefaultModel),
+      efforts: CODEX_EFFORTS,
+      defaultModel: codexDefaultModel,
+      defaultEffort: codexDefaultEffort,
+    },
+    {
+      id: "anthropic-api",
+      label: "Anthropic API",
+      available: api,
+      detail: api ? "ANTHROPIC_API_KEY · billed per token" : "set ANTHROPIC_API_KEY",
+      models: withCustomModel(anthropicModels, apiDefaultModel),
+      efforts: ANTHROPIC_EFFORTS,
+      defaultModel: apiDefaultModel,
+      defaultEffort: apiDefaultEffort,
+    },
     { id: "none", label: "Evidence only", available: true, detail: "no AI, raw evidence report" },
   ];
 }
 
 function version(bin: string): Promise<string | null> {
   return new Promise(resolve => {
-    const p = spawn(bin, ["--version"], { stdio: ["ignore", "pipe", "ignore"] });
+    const resolved = resolveBin(bin);
+    const p = spawn(resolved.cmd, [...resolved.prefixArgs, "--version"], { stdio: ["ignore", "pipe", "ignore"], shell: resolved.shell });
     let out = "";
     p.stdout.on("data", d => (out += d));
     p.on("error", () => resolve(null));
@@ -43,18 +236,22 @@ function version(bin: string): Promise<string | null> {
 
 export interface WriteOptions {
   model?: string;
+  effort?: string;
   onText?: (delta: string) => void;
   onStatus?: (msg: string) => void;
   signal?: AbortSignal;
 }
 
+const VALID_ID = /^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,80}$/;
+
 export async function writeReport(engine: EngineId, bundle: EvidenceBundle, opts: WriteOptions = {}): Promise<{ markdown: string; model?: string }> {
-  // The model name becomes a CLI argument: never let it look like a flag.
-  if (opts.model && !/^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,80}$/.test(opts.model)) throw new Error("Invalid model name");
+  // Model and effort names become CLI arguments: never let them look like flags.
+  if (opts.model && !VALID_ID.test(opts.model)) throw new Error("Invalid model name");
+  if (opts.effort && !VALID_ID.test(opts.effort)) throw new Error("Invalid effort level");
   if (engine === "claude-code") return claudeCode(bundle, opts);
   if (engine === "codex") return codex(bundle, opts);
   if (engine === "anthropic-api") {
-    const res = await synthesize(bundle, { model: opts.model, onText: opts.onText });
+    const res = await synthesize(bundle, { model: opts.model, effort: opts.effort, onText: opts.onText });
     return { markdown: res.markdown, model: res.model };
   }
   throw new Error(`Engine ${engine} does not write reports`);
@@ -85,9 +282,13 @@ function claudeCode(bundle: EvidenceBundle, opts: WriteOptions): Promise<{ markd
     "--setting-sources", "project",
     "--system-prompt", systemPrompt(loadHarness()),
   ];
-  if (opts.model) args.push("--model", opts.model);
+  const model = opts.model ?? process.env.REM_CLAUDE_MODEL ?? process.env.REM_MODEL;
+  const effort = opts.effort ?? process.env.REM_CLAUDE_EFFORT ?? process.env.REM_EFFORT;
+  if (model && VALID_ID.test(model)) args.push("--model", model);
+  if (effort && VALID_ID.test(effort)) args.push("--effort", effort);
   return new Promise((resolve, reject) => {
-    const p = spawn("claude", args, { cwd: scratchDir(), env: envWithout("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"), signal: opts.signal });
+    const resolved = resolveBin("claude");
+    const p = spawn(resolved.cmd, [...resolved.prefixArgs, ...args], { cwd: scratchDir(), env: envWithout("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"), signal: opts.signal, shell: resolved.shell });
     let text = "";
     let model: string | undefined;
     let final: string | undefined;
@@ -125,7 +326,10 @@ function claudeCode(bundle: EvidenceBundle, opts: WriteOptions): Promise<{ markd
 
 function codex(bundle: EvidenceBundle, opts: WriteOptions): Promise<{ markdown: string; model?: string }> {
   const args = ["exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--json"];
-  if (opts.model) args.push("-m", opts.model);
+  const model = opts.model ?? process.env.REM_CODEX_MODEL;
+  const effort = opts.effort ?? process.env.REM_CODEX_EFFORT;
+  if (model && VALID_ID.test(model)) args.push("-m", model);
+  if (effort && VALID_ID.test(effort)) args.push("-c", `model_reasoning_effort=${effort}`);
   args.push("-");
   const prompt = [
     "<instructions>",
@@ -137,7 +341,9 @@ function codex(bundle: EvidenceBundle, opts: WriteOptions): Promise<{ markdown: 
     "Do not run shell commands or read files: everything you need is above. Reply with only the Markdown report.",
   ].join("\n");
   return new Promise((resolve, reject) => {
-    const p = spawn("codex", args, { cwd: scratchDir(), env: envWithout("OPENAI_API_KEY"), signal: opts.signal });
+    hydrateCodexAuth();
+    const resolved = resolveBin("codex");
+    const p = spawn(resolved.cmd, [...resolved.prefixArgs, ...args], { cwd: scratchDir(), env: envWithout("OPENAI_API_KEY"), signal: opts.signal, shell: resolved.shell });
     let last = "";
     let failure: string | undefined;
     let stderr = "";

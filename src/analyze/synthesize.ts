@@ -2,7 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { loadHarness, systemPrompt } from "../harness.js";
 import type { EvidenceBundle } from "../index.js";
 
-export const DEFAULT_MODEL = "claude-opus-5";
+export const DEFAULT_MODEL = "claude-opus-5-5";
+export const DEFAULT_EFFORT = "high";
 
 export interface SynthesisResult {
   markdown: string;
@@ -14,16 +15,17 @@ export interface SynthesisResult {
  * Writes the strategy report from the evidence bundle with the harness as the
  * system prompt. The harness is stable across runs, so it is cached.
  */
-export async function synthesize(bundle: EvidenceBundle, opts: { model?: string; onText?: (delta: string) => void } = {}): Promise<SynthesisResult> {
+export async function synthesize(bundle: EvidenceBundle, opts: { model?: string; effort?: string; onText?: (delta: string) => void } = {}): Promise<SynthesisResult> {
   const harness = loadHarness();
   const client = new Anthropic();
-  const model = opts.model ?? process.env.REM_MODEL ?? DEFAULT_MODEL;
+  const model = opts.model ?? process.env.REM_ANTHROPIC_MODEL ?? process.env.REM_MODEL ?? DEFAULT_MODEL;
+  const effort = opts.effort ?? process.env.REM_ANTHROPIC_EFFORT ?? process.env.REM_EFFORT ?? DEFAULT_EFFORT;
 
   const stream = client.beta.messages.stream({
     model,
     max_tokens: 32_000,
     thinking: { type: "adaptive" },
-    output_config: { effort: "high" },
+    output_config: { effort: effort as any },
     // Server-side fallback: if the primary model declines, the API re-runs on a fallback model.
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
