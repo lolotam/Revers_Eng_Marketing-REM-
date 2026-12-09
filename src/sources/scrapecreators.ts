@@ -7,6 +7,14 @@ const BASE = "https://api.scrapecreators.com";
  * credit, so collectors ask `can()` before optional calls and the run reports
  * how many were spent.
  */
+/** A failed API call. The HTTP status is kept so collectors can say "HTTP 429", not "nothing found". */
+export class ScrapeCreatorsError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+    this.name = "ScrapeCreatorsError";
+  }
+}
+
 export class ScrapeCreators {
   spent = 0;
   constructor(
@@ -29,7 +37,7 @@ export class ScrapeCreators {
       const json = (await res.json().catch(() => null)) as any;
       if (!res.ok || json?.success === false) {
         const msg = json?.message || json?.error || `HTTP ${res.status}`;
-        throw new Error(`scrapecreators ${path}: ${msg}`);
+        throw new ScrapeCreatorsError(`scrapecreators ${path}: ${msg}`, res.status);
       }
       return json as T;
     });

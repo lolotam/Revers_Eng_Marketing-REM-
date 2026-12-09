@@ -29,19 +29,25 @@ interface Ad {
 const day = (s?: string) => (s ? s.slice(0, 10) : undefined);
 const truthy = (v: unknown) => v === true || v === "true";
 
-async function adsFor(appId: string): Promise<{ ads: Ad[]; total: number; start?: string; end?: string }> {
+async function adsFor(appId: string): Promise<{ ads: Ad[]; total: number; start?: string; end?: string; error?: string }> {
   const ql = encodeURIComponent(`type==APP;id==${appId};datePreset==LAST_YEAR`);
   // NB: `offset` is a PAGE index in practice (offset=1 → rows 50–99), despite the PDF.
-  const page = async (n: number) => (await fetchJson<any>(`${API}/ad-repository-ads?ql=${ql}&offset=${n}&limit=${PAGE}`, { timeoutMs: 25_000 })).json;
-  const first = await page(0);
-  if (!first) return { ads: [], total: 0 };
+  const page = async (n: number) => fetchJson<any>(`${API}/ad-repository-ads?ql=${ql}&offset=${n}&limit=${PAGE}`, { timeoutMs: 25_000 });
+  const firstRes = await page(0);
+  const first = firstRes.json;
+  // An empty body is not "no ads": the repository may have refused the query.
+  if (firstRes.status !== 200 || !first) return { ads: [], total: 0, error: `HTTP ${firstRes.status}` };
   const total: number = first.pagination?.totalResults ?? (first.data ?? []).length;
   const lastPage = Math.max(0, Math.ceil(total / PAGE) - 1);
   // Newest first: sample the start, middle and end of the year so timing and message changes show.
   const extra = [...new Set([Math.floor(lastPage / 2), lastPage])].filter(n => n > 0).slice(0, MAX_PAGES - 1);
   // Sequential with one retry: parallel page requests get dropped by the repository.
   const rest: any[] = [];
-  for (const n of extra) rest.push((await page(n).catch(() => null)) ?? (await page(n).catch(() => null)));
+  for (const n of extra) {
+    const r1 = await page(n).catch(() => null);
+    const r2 = r1?.json ? r1 : await page(n).catch(() => null);
+    rest.push(r2?.json ?? null);
+  }
   const seen = new Set<string>();
   const ads = [first, ...rest].flatMap(j => ((j?.data ?? []) as Ad[])).filter(a => !seen.has(a.adId) && seen.add(a.adId));
   return { ads, total, start: day(first.dataStartDate), end: day(first.dataEndDate) };
@@ -57,7 +63,15 @@ export async function collectAppleAds(ctx: Ctx): Promise<void> {
   }
   const brand = found.brandName ?? target.brand ?? "";
   for (const appId of appIds) {
-    const { ads, total, start, end } = await adsFor(appId);
+    const { ads, total, start, end, error } = await adsFor(appId);
+    if (error) {
+      store.unknown({
+        channel: "paid_apple",
+        reason: `Apple Ad Repository query failed (${error}) — App Store ads not checked`,
+        manualCheck: manual,
+      });
+      continue;
+    }
     if (!total) {
       store.add({ source: "apple_ads", kind: "observation", title: `Apple Search Ads: no ads for app ${appId} in Apple's EU Ad Repository (last year)`, url: manual, data: { appId, note: "The repository covers EU countries only; ads elsewhere are not visible." } });
       continue;

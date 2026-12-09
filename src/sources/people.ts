@@ -245,10 +245,19 @@ export async function collectCommunity(ctx: Ctx): Promise<void> {
     await collectReddit(ctx);
     return;
   }
+  const phAttempted = ctx.sc.can(2);
   const [, ph] = await Promise.all([
     collectReddit(ctx).catch(err => ctx.log(`  ! reddit: ${err instanceof Error ? err.message : err}`)),
-    ctx.sc.can(2) ? ctx.sc.get<any>("/v1/google/search", { query: `site:producthunt.com/products ${brand}` }).catch(() => null) : null,
+    phAttempted ? ctx.sc.get<any>("/v1/google/search", { query: `site:producthunt.com/products ${brand}` }).catch(() => null) : Promise.resolve(null),
   ]);
+  // A failed search is not "no Product Hunt page".
+  if (phAttempted && !Array.isArray(ph?.results)) {
+    store.unknown({
+      channel: "launches",
+      reason: "Product Hunt search failed — launch presence unknown",
+      manualCheck: `https://www.producthunt.com/search?q=${encodeURIComponent(brand)}`,
+    });
+  }
   const n = (x: unknown) => String(x ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
   // Search is fuzzy ("Cal AI" also returns Cal.com): keep pages whose slug or title contains the brand.
   const phHits = ((ph?.results ?? []) as any[]).filter(r => /producthunt\.com\/products\//.test(r.url) && (n(String(r.url).split("/products/")[1]).includes(n(brand)) || n(String(r.title).split(/[:|-]/)[0]) === n(brand))).slice(0, 3);

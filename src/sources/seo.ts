@@ -1,5 +1,6 @@
 import type { Ctx } from "../context.js";
 import { fetchText } from "../http.js";
+import { detectBotWall } from "./html.js";
 
 const AI_BOTS = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-SearchBot", "PerplexityBot", "Google-Extended", "CCBot", "Applebot-Extended", "Bytespider"];
 
@@ -118,18 +119,46 @@ function isProgrammatic(count: number, slugs: string[]): boolean {
   return count >= 200 || top / slugs.length > 0.5;
 }
 
+/**
+ * How a text file answered: readable, genuinely absent, or blocked. "Absent" and
+ * "blocked" are different facts — one is a negative observation, the other an Unknown.
+ */
+type FileRead = { state: "ok" | "absent" | "blocked"; body?: string; detail?: string };
+
+/** Words a WAF block page uses; an HTML page with these is a block, not a missing file. */
+const BLOCK_WORDS = /access denied|forbidden|request blocked|blocked by|captcha|robot check|just a moment|verify you are (?:a )?human|are you a robot/i;
+
+async function readTextFile(url: string, timeoutMs = 10_000): Promise<FileRead> {
+  try {
+    const r = await fetchText(url, { timeoutMs });
+    if (r.status === 404 || r.status === 410) return { state: "absent" };
+    if (r.status >= 400) return { state: "blocked", detail: `HTTP ${r.status}` };
+    const wall = detectBotWall({ status: r.status, body: r.body, contentType: r.contentType });
+    if (wall) return { state: "blocked", detail: `bot-check page (${wall})` };
+    if (/<html/i.test(r.body.slice(0, 500))) {
+      // An HTML page is not a robots.txt — unless it is a block page in disguise.
+      return BLOCK_WORDS.test(r.body) ? { state: "blocked", detail: "HTML block page" } : { state: "absent" };
+    }
+    return { state: "ok", body: r.body };
+  } catch (err) {
+    return { state: "blocked", detail: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function collectSeo(ctx: Ctx): Promise<void> {
   const { target, store } = ctx;
   if (!target.url) throw new Error("no website URL");
   const origin = new URL(target.url).origin;
 
-  const [robotsRes, llmsRes] = await Promise.allSettled([fetchText(`${origin}/robots.txt`, { timeoutMs: 10_000 }), fetchText(`${origin}/llms.txt`, { timeoutMs: 10_000 })]);
-  const robots = robotsRes.status === "fulfilled" && robotsRes.value.status === 200 && !/<html/i.test(robotsRes.value.body.slice(0, 500)) ? parseRobots(robotsRes.value.body) : null;
-  const llms = llmsRes.status === "fulfilled" && llmsRes.value.status === 200 && !/<html/i.test(llmsRes.value.body.slice(0, 500)) ? llmsRes.value.body : null;
+  const [robotsRead, llmsRead] = await Promise.all([readTextFile(`${origin}/robots.txt`), readTextFile(`${origin}/llms.txt`)]);
+  const robots = robotsRead.state === "ok" ? parseRobots(robotsRead.body ?? "") : null;
+  const llms = llmsRead.state === "ok" ? llmsRead.body ?? "" : "";
 
   // Sitemaps: robots-declared first, then the usual suspects; follow one index level.
   const seen = new Set<string>();
   const urls: { loc: string; lastmod?: string }[] = [];
+  /** Requests that failed in a way that is not "this file does not exist". */
+  const problems: string[] = [];
   const read = async (start: string[]) => {
     const queue = [...start];
     while (queue.length && seen.size < 25 && urls.length < 50_000) {
@@ -138,15 +167,26 @@ export async function collectSeo(ctx: Ctx): Promise<void> {
       seen.add(sm);
       try {
         const r = await fetchText(sm, { timeoutMs: 15_000, maxBytes: 20_000_000 });
-        if (r.status !== 200 || !/<(urlset|sitemapindex)/i.test(r.body.slice(0, 2000))) continue;
+        if (r.status === 404 || r.status === 410) continue; // no sitemap here — a real negative
+        if (r.status >= 400) {
+          problems.push(`${sm} → HTTP ${r.status}`);
+          continue;
+        }
+        const wall = detectBotWall({ status: r.status, body: r.body, contentType: r.contentType });
+        if (wall) {
+          problems.push(`${sm} → bot-check page (${wall})`);
+          continue;
+        }
+        if (!/<(urlset|sitemapindex)/i.test(r.body.slice(0, 2000))) continue; // answered, but not a sitemap
         const parsed = parseSitemap(r.body);
         queue.push(...parsed.children.slice(0, 40));
         urls.push(...parsed.urls);
-      } catch {
-        // try next
+      } catch (err) {
+        problems.push(`${sm} → ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   };
+  if (robotsRead.state === "blocked") problems.push(`robots.txt → ${robotsRead.detail}`);
   await read(robots?.sitemaps ?? []);
   for (const fallback of ["sitemap.xml", "sitemap_index.xml", "sitemap-index.xml"]) {
     if (urls.length) break;
@@ -154,21 +194,48 @@ export async function collectSeo(ctx: Ctx): Promise<void> {
   }
 
   const analysis = analyzeSitemap(urls);
-  store.add({
-    source: "seo",
-    kind: "derivation",
-    title: urls.length ? `Sitemap: ${analysis.totalUrls.toLocaleString("en-US")} URLs, ${analysis.sections.filter(s => s.programmatic).length} programmatic page families, ${analysis.blogPostsLast90d} content updates in 90d` : "No readable sitemap found",
-    url: [...seen][0],
-    data: { ...analysis, sitemapsRead: [...seen].slice(0, 10) },
-  });
+  // "No readable sitemap" is only a negative observation when the requests really
+  // answered; a 403 / 429 / 5xx / bot wall is an Unknown, not an empty sitemap.
+  if (urls.length || !problems.length) {
+    store.add({
+      source: "seo",
+      kind: "derivation",
+      title: urls.length ? `Sitemap: ${analysis.totalUrls.toLocaleString("en-US")} URLs, ${analysis.sections.filter(s => s.programmatic).length} programmatic page families, ${analysis.blogPostsLast90d} content updates in 90d` : "No readable sitemap found",
+      url: [...seen][0],
+      data: { ...analysis, sitemapsRead: [...seen].slice(0, 10) },
+    });
+  }
+  if (problems.length) {
+    store.unknown({
+      channel: "seo",
+      reason: urls.length
+        ? `Partial sitemap coverage (${problems.slice(0, 3).join("; ")}) — URL counts are a lower bound`
+        : `Sitemap could not be read (${problems.slice(0, 3).join("; ")}) — the server may be blocking us; check by hand`,
+      manualCheck: `${origin}/sitemap.xml`,
+    });
+  }
 
+  const llmsLabel = llmsRead.state === "blocked" ? "llms.txt unreadable" : llms ? "has llms.txt" : "no llms.txt";
+  const robotsLabel =
+    robotsRead.state === "blocked"
+      ? "robots.txt unreadable"
+      : robots
+        ? Object.entries(robots.aiBots).filter(([, v]) => v === "blocked").map(([k]) => k).join(", ") || "no AI bots blocked"
+        : "robots.txt missing";
   store.add({
     source: "seo",
     kind: "observation",
-    title: `AI-search stance: ${llms ? "has llms.txt" : "no llms.txt"}; ${robots ? Object.entries(robots.aiBots).filter(([, v]) => v === "blocked").map(([k]) => k).join(", ") || "no AI bots blocked" : "robots.txt missing"}`,
+    title: `AI-search stance: ${llmsLabel}; ${robotsLabel}`,
     url: `${origin}/robots.txt`,
-    data: { robots, llmsTxt: llms ? llms.slice(0, 1500) : null },
+    data: { robots, llmsTxt: llms ? llms.slice(0, 1500) : null, robotsReadable: robotsRead.state === "ok", llmsReadable: llmsRead.state === "ok" },
   });
+  if (robotsRead.state === "blocked") {
+    store.unknown({
+      channel: "geo",
+      reason: `robots.txt could not be read (${robotsRead.detail}) — AI-crawler stance unknown`,
+      manualCheck: `${origin}/robots.txt`,
+    });
+  }
 
   if (ctx.sc && target.domain && ctx.sc.can()) {
     // What Google surfaces first for the domain ≈ their SEO money pages.

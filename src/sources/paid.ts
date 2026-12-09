@@ -167,6 +167,7 @@ async function googleAds(ctx: Ctx, manual: string): Promise<void> {
       domain = alias;
       res = await ctx.sc!.get<any>("/v1/google/company/ads", { domain });
     }
+    if (!res) throw new Error("Google Ads transparency returned an empty response");
     const ads = (res?.ads ?? []) as any[];
     const advertisers = tally(ads.map(a => a.advertiserName));
     const lastShown = ads.map(a => Date.parse(a.lastShown)).filter(Number.isFinite);
@@ -196,6 +197,7 @@ async function linkedinAds(ctx: Ctx, brand: string, manual: string): Promise<voi
   const { store, found } = ctx;
   try {
     const res = await ctx.sc!.get<any>("/v1/linkedin/ads/search", { company: brand });
+    if (!res) throw new Error("LinkedIn ad library returned an empty response");
     const all = (res?.ads ?? []) as any[];
     const norm = (s: string) => (s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
     const slug = found.socials.linkedin?.toLowerCase();

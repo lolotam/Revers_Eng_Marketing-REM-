@@ -21,7 +21,7 @@ export function scorecard(store: EvidenceStore): ChannelScore[] {
   const pixels: any[] = d(tracking).pixels ?? [];
   const tags: any[] = d(stack).tags ?? [];
   const has = (id: string) => pixels.some(p => p.id === id) || tags.some(t => t.id === id);
-  const unknown = (c: Channel) => store.unknowns.find(u => u.channel === c);
+  const unknown = (c: Channel | string) => store.unknowns.find(u => u.channel === c);
   const out = new Map<Channel, ChannelScore>();
   const set = (channel: Channel, status: Status, strength: number, signal: string, ev: (Evidence | undefined)[]) =>
     out.set(channel, { channel, status, strength: Math.max(0, Math.min(3, strength)) as ChannelScore["strength"], signal, evidence: ev.filter(Boolean).map(e => e!.id) });
@@ -82,7 +82,9 @@ export function scorecard(store: EvidenceStore): ChannelScore[] {
     const cadence = Number(x.postsPerWeek ?? 0);
     const dormant = x.lastPostDaysAgo != null && x.lastPostDaysAgo > 45;
     const strength = dormant ? 0 : (followers >= 100_000 || reach >= 50_000 ? 3 : followers >= 10_000 || reach >= 5_000 ? 2 : cadence >= 1 ? 1 : 0);
-    set(channel, dormant ? "dormant" : cadence > 0 ? "active" : "none", strength, e.title.replace(/^[^:]+:\s*/, ""), [e]);
+    // A blocked API call leaves an Unknown behind: "no posts" would be a lie.
+    const status = dormant ? "dormant" : cadence > 0 ? "active" : unknown(channel) ? "unknown" : "none";
+    set(channel, status, strength, e.title.replace(/^[^:]+:\s*/, ""), [e]);
   };
   social("organic_tiktok", "tiktok", "medianViewsRecent");
   social("organic_instagram", "instagram", "medianLikes");
@@ -104,19 +106,21 @@ export function scorecard(store: EvidenceStore): ChannelScore[] {
   // SEO / GEO ---------------------------------------------------------------
   const sm = store.find("seo", "Sitemap") ?? store.find("seo", "No readable sitemap");
   const top = store.find("seo", "Top Google results");
+  const seoUnknown = unknown("seo");
   if (sm) {
     const s = d(sm);
     const fams = (s.sections ?? []).filter((x: any) => x.programmatic).length;
     const total = s.totalUrls ?? 0;
     const strength = fams && total >= 1000 ? 3 : (s.blogPostsLast90d ?? 0) >= 6 || total >= 300 ? 2 : total >= 30 ? 1 : 0;
-    set("seo", strength ? "active" : "none", strength, `${total} indexed URLs, ${fams} programmatic families, ${s.blogPostsLast90d ?? 0} content updates/90d`, [sm, top]);
-  } else set("seo", "unknown", 0, "SEO source failed", []);
+    // A blocked sitemap is not an empty sitemap: with an Unknown behind it, "none" is wrong.
+    set("seo", strength ? "active" : seoUnknown ? "unknown" : "none", strength, `${total} indexed URLs, ${fams} programmatic families, ${s.blogPostsLast90d ?? 0} content updates/90d`, [sm, top]);
+  } else set("seo", "unknown", 0, seoUnknown?.reason ?? "SEO source failed", []);
 
   const geo = store.find("seo", "AI-search stance");
   if (geo) {
     const g = d(geo);
     const blocked = Object.entries(g.robots?.aiBots ?? {}).filter(([, v]) => v === "blocked").map(([k]) => k);
-    set("geo", g.llmsTxt ? "active" : "none", g.llmsTxt ? 1 : 0, `${g.llmsTxt ? "llms.txt published" : "no llms.txt"}${blocked.length ? `; blocks ${blocked.join(", ")}` : ""}`, [geo]);
+    set("geo", g.llmsTxt ? "active" : unknown("geo") ? "unknown" : "none", g.llmsTxt ? 1 : 0, `${g.llmsTxt ? "llms.txt published" : "no llms.txt"}${blocked.length ? `; blocks ${blocked.join(", ")}` : ""}`, [geo]);
   }
 
   // People / community / launches --------------------------------------------
@@ -135,34 +139,38 @@ export function scorecard(store: EvidenceStore): ChannelScore[] {
   const rm = store.find("reddit", "Reddit marketing");
   const rmen = store.find("reddit", "Reddit mentions");
   const rseo = store.find("reddit", "Reddit threads ranking");
+  const rmUnknown = unknown("reddit_marketing");
+  const communityUnknown = unknown("community");
   if (rm) {
     const x = d(rm);
     const affiliated = (x.affiliatedPosts?.length ?? 0) + (x.affiliatedComments?.length ?? 0);
     const wau = Number(x.ownSubreddit?.weeklyActive ?? 0);
     const owned = Boolean(x.ownSubreddit?.linkedFromSite) || /brand-named/.test(x.ownSubreddit?.note ?? "");
     const strength = affiliated >= 5 || (owned && wau >= 5_000) ? 3 : affiliated >= 2 || (owned && wau >= 500) ? 2 : affiliated || owned ? 1 : 0;
-    set("reddit_marketing", strength ? "active" : has("reddit_pixel") ? "likely" : "none", strength || (has("reddit_pixel") ? 1 : 0), `${affiliated} brand/founder posts+replies${owned ? `, r/${x.ownSubreddit.name} ${wau.toLocaleString("en-US")} weekly active` : ""}${has("reddit_pixel") ? ", Reddit pixel" : ""}`, [rm, rseo, tracking]);
-  } else set("reddit_marketing", has("reddit_pixel") ? "likely" : "unknown", has("reddit_pixel") ? 1 : 0, unknown("reddit_marketing")?.reason ?? "Not checked", [tracking]);
+    // Reddit blocked us: the missing posts are not evidence that they post nothing.
+    set("reddit_marketing", strength ? "active" : has("reddit_pixel") ? "likely" : rmUnknown ? "unknown" : "none", strength || (has("reddit_pixel") ? 1 : 0), `${affiliated} brand/founder posts+replies${owned ? `, r/${x.ownSubreddit.name} ${wau.toLocaleString("en-US")} weekly active` : ""}${has("reddit_pixel") ? ", Reddit pixel" : ""}`, [rm, rseo, tracking]);
+  } else set("reddit_marketing", has("reddit_pixel") ? "likely" : "unknown", has("reddit_pixel") ? 1 : 0, rmUnknown?.reason ?? "Not checked", [tracking]);
 
   if (rmen) {
     const x = d(rmen);
     const threads: any[] = x.topThreads ?? [];
     const hot = threads.filter(t => t.score >= 50).length;
     const ranking = (d(rseo) as any[]).length ?? 0;
-    set("community", threads.length ? "active" : "none", hot >= 3 || ranking >= 5 ? 2 : threads.length >= 3 ? 1 : 0, `${rmen.title.replace(/^Reddit mentions:\s*/, "")}${ranking ? `; ${ranking} Reddit threads rank on Google` : ""}`, [rmen, rseo]);
-  } else set("community", "unknown", 0, unknown("community")?.reason ?? "Not checked", []);
+    set("community", threads.length ? "active" : communityUnknown ? "unknown" : "none", hot >= 3 || ranking >= 5 ? 2 : threads.length >= 3 ? 1 : 0, `${rmen.title.replace(/^Reddit mentions:\s*/, "")}${ranking ? `; ${ranking} Reddit threads rank on Google` : ""}`, [rmen, rseo]);
+  } else set("community", "unknown", 0, communityUnknown?.reason ?? "Not checked", []);
 
   const hn = store.bySource("hackernews")[0];
   const ph = store.bySource("producthunt")[0];
   const best = Math.max(0, ...((d(hn) as any[]).map?.(x => x.points ?? 0) ?? [0]));
   const launched = best > 0 || ph || has("producthunt_badge");
-  set("launches", launched ? "active" : "none", best >= 300 ? 3 : best >= 100 || ph ? 2 : launched ? 1 : 0, [hn?.title, ph?.title].filter(Boolean).join("; ") || "No HN/PH footprint", [hn, ph]);
+  const launchesUnknown = unknown("launches");
+  set("launches", launched ? "active" : launchesUnknown ? "unknown" : "none", best >= 300 ? 3 : best >= 100 || ph ? 2 : launched ? 1 : 0, launched ? [hn?.title, ph?.title].filter(Boolean).join("; ") : launchesUnknown?.reason ?? "No HN/PH footprint", [hn, ph]);
 
   const app = store.bySource("appstore");
   if (app.length) {
     const ratings = Math.max(0, ...app.map(a => Number(d(a).ratingCount ?? 0)));
     set("app_store", "active", ratings >= 10_000 ? 3 : ratings >= 1_000 ? 2 : 1, app.map(a => a.title).join("; "), app);
-  } else set("app_store", "none", 0, "No App Store / Play app found", []);
+  } else set("app_store", unknown("app_store") ? "unknown" : "none", 0, unknown("app_store")?.reason ?? "No App Store / Play app found", []);
 
   // Funnel motion -------------------------------------------------------------
   const email = tags.filter(t => t.category === "email");
@@ -170,16 +178,21 @@ export function scorecard(store: EvidenceStore): ChannelScore[] {
 
   const affPage = store.find("website", "Affiliate / partner program");
   const affTags = tags.filter(t => t.category === "affiliate");
-  set("affiliate", affPage || affTags.length ? "active" : "none", affPage && affTags.length ? 2 : affPage || affTags.length ? 1 : 0, [affPage && `program page${d(affPage).commission ? ` (${d(affPage).commission})` : ""}`, affTags.length && `tracked via ${affTags.map(t => t.name).join(", ")}`].filter(Boolean).join("; ") || "No affiliate program found", [affPage, stack]);
+  // The homepage is the only place an affiliate program can be observed: if it was
+  // blocked, "no affiliate program" would be a false negative.
+  const websiteUnavailable = Boolean(unknown("website")) || store.runs.some(r => r.source === "website" && r.status === "error");
+  set("affiliate", affPage || affTags.length ? "active" : websiteUnavailable ? "unknown" : "none", affPage && affTags.length ? 2 : affPage || affTags.length ? 1 : 0, [affPage && `program page${d(affPage).commission ? ` (${d(affPage).commission})` : ""}`, affTags.length && `tracked via ${affTags.map(t => t.name).join(", ")}`].filter(Boolean).join("; ") || (websiteUnavailable ? "Homepage was not readable (blocked)" : "No affiliate program found"), [affPage, stack]);
 
   const demo = store.find("website", "Demo / contact-sales");
   const money = store.find("website", "Monetization");
   const salesTags = tags.filter(t => t.implies === "sales_led");
   const contact = Boolean(d(money).contactSales);
   const salesScore = (demo ? 1 : 0) + (salesTags.length ? 1 : 0) + (contact ? 1 : 0);
-  set("sales_led", salesScore ? "active" : "none", salesScore, [demo && "demo page", contact && "contact-sales tier", salesTags.length && `${salesTags.map(t => t.name).join(", ")}`].filter(Boolean).join("; ") || "Self-serve only", [demo, money, stack]);
+  // The pricing page may have been a bot wall: then we cannot say they are self-serve only.
+  const pricingUnknown = Boolean(d(money).pricingPageUnknown);
+  set("sales_led", salesScore ? "active" : pricingUnknown || websiteUnavailable ? "unknown" : "none", salesScore, [demo && "demo page", contact && "contact-sales tier", salesTags.length && `${salesTags.map(t => t.name).join(", ")}`].filter(Boolean).join("; ") || (pricingUnknown ? "Pricing page unreadable (bot-check page)" : websiteUnavailable ? "Homepage was not readable (blocked)" : "Self-serve only"), [demo, money, stack]);
 
-  return CHANNELS.map(c => out.get(c) ?? { channel: c, status: "unknown" as const, strength: 0 as const, signal: "Not checked", evidence: [] });
+  return CHANNELS.map(c => out.get(c) ?? { channel: c, status: "unknown" as const, strength: 0 as const, signal: unknown(c)?.reason ?? "Not checked", evidence: [] });
 }
 
 /** The 1–3 channels doing the heavy lifting, strongest first. */

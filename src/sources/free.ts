@@ -9,10 +9,14 @@ export async function collectWayback(ctx: Ctx): Promise<void> {
   const { target, store } = ctx;
   if (!target.domain) throw new Error("no domain");
   const cdx = `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(target.domain)}&output=json&fl=timestamp,statuscode&filter=statuscode:200&collapse=timestamp:6&limit=400`;
-  const { json } = await fetchJson<string[][]>(cdx, { timeoutMs: 25_000 });
+  const { status, json } = await fetchJson<string[][]>(cdx, { timeoutMs: 25_000 });
   const rows = (json ?? []).slice(1).map(r => r[0]!).filter(Boolean);
   if (!rows.length) {
-    store.unknown({ channel: "positioning_history", reason: "No Wayback Machine snapshots", manualCheck: `https://web.archive.org/web/*/${target.domain}` });
+    store.unknown({
+      channel: "positioning_history",
+      reason: status === 200 ? "No Wayback Machine snapshots" : `Wayback Machine returned HTTP ${status} — history not checked`,
+      manualCheck: `https://web.archive.org/web/*/${target.domain}`,
+    });
     return;
   }
   // Oldest, ~2y, ~1y, ~6mo ago, latest.
@@ -46,8 +50,16 @@ export async function collectAppStore(ctx: Ctx): Promise<void> {
   let ids = [...new Set([target.appleId, ...found.appStoreIds].filter(Boolean) as string[])];
   // No app link on the site? Look the brand up and keep only apps whose seller URL is this domain.
   if (!ids.length && found.brandName && target.domain) {
-    const { json } = await fetchJson<any>(`https://itunes.apple.com/search?entity=software&limit=10&term=${encodeURIComponent(found.brandName)}`);
-    ids = (json?.results ?? []).filter((r: any) => r.sellerUrl && sameSite(r.sellerUrl, target.domain!)).map((r: any) => String(r.trackId));
+    const { status, json } = await fetchJson<any>(`https://itunes.apple.com/search?entity=software&limit=10&term=${encodeURIComponent(found.brandName)}`);
+    if (status !== 200 || !Array.isArray(json?.results)) {
+      store.unknown({
+        channel: "app_store",
+        reason: `App Store search failed (HTTP ${status}) — no app was checked`,
+        manualCheck: `https://apps.apple.com/us/search?term=${encodeURIComponent(found.brandName)}`,
+      });
+    } else {
+      ids = (json.results ?? []).filter((r: any) => r.sellerUrl && sameSite(r.sellerUrl, target.domain!)).map((r: any) => String(r.trackId));
+    }
   }
   if (!ids.length) {
     await collectPlay(ctx);
@@ -99,7 +111,14 @@ async function collectPlay(ctx: Ctx): Promise<void> {
   const id = ctx.target.playId ?? ctx.found.playIds[0];
   if (!id) return;
   const r = await fetchText(`https://play.google.com/store/apps/details?id=${encodeURIComponent(id)}&hl=en_US`, { timeoutMs: 15_000 }).catch(() => null);
-  if (!r || r.status !== 200) return;
+  if (!r || r.status !== 200) {
+    ctx.store.unknown({
+      channel: "app_store",
+      reason: `Google Play listing not read (HTTP ${r?.status ?? "network error"}) — install count unknown`,
+      manualCheck: `https://play.google.com/store/apps/details?id=${encodeURIComponent(id)}`,
+    });
+    return;
+  }
   const installs = r.body.match(/>([\d.,]+[KMB]?\+)<\/div><div[^>]*>Downloads/i)?.[1] ?? r.body.match(/"([\d,]+\+)"/)?.[1];
   const f = pageFacts(r.body, r.finalUrl);
   ctx.store.add({ source: "appstore", kind: "observation", title: `Google Play: ${clip(f.title.replace(/ - Apps on Google Play$/, ""), 60)}${installs ? ` — ${installs} downloads` : ""}`, url: r.finalUrl, data: { installs, description: clip(f.description, 600) } });
@@ -108,7 +127,15 @@ async function collectPlay(ctx: Ctx): Promise<void> {
 export async function collectHackerNews(ctx: Ctx): Promise<void> {
   const { target, store } = ctx;
   if (!target.domain) return;
-  const { json } = await fetchJson<any>(`https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(target.domain)}&restrictSearchableAttributes=url&hitsPerPage=30`);
+  const { status, json } = await fetchJson<any>(`https://hn.algolia.com/api/v1/search?query=${encodeURIComponent(target.domain)}&restrictSearchableAttributes=url&hitsPerPage=30`);
+  if (status !== 200 || !Array.isArray(json?.hits)) {
+    store.unknown({
+      channel: "launches",
+      reason: `Hacker News search failed (HTTP ${status}) — launch presence unknown`,
+      manualCheck: `https://hn.algolia.com/?query=${target.domain}`,
+    });
+    return;
+  }
   const hits = (json?.hits ?? []) as any[];
   if (!hits.length) {
     store.add({ source: "hackernews", kind: "observation", title: "No Hacker News submissions of the domain", url: `https://hn.algolia.com/?query=${target.domain}`, data: [] });

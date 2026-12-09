@@ -1,4 +1,5 @@
 import { addContent, type Ctx } from "../context.js";
+import type { Channel } from "../evidence.js";
 import { clip, median, perWeek } from "../http.js";
 import { extractSocials } from "./html.js";
 
@@ -35,13 +36,35 @@ export async function collectSocial(ctx: Ctx): Promise<void> {
     }
   }
   for (const [channel, url] of Object.entries(manual)) if (!url) store.unknown({ channel, reason: "No account linked from the website (they may still have one)" });
-  await Promise.allSettled([
+  const settled = await Promise.allSettled([
     s.tiktok && tiktok(ctx, s.tiktok, tiktokMatch),
     s.instagram && instagram(ctx, s.instagram),
     s.youtube && youtube(ctx, s.youtube),
     s.x && x(ctx, s.x),
     s.linkedin && linkedinCompany(ctx, s.linkedin),
   ]);
+  // A blocked profile API leaves no evidence: that is an Unknown, not "no account".
+  const channels: [Channel, string][] = [
+    ["organic_tiktok", "TikTok"],
+    ["organic_instagram", "Instagram"],
+    ["organic_youtube", "YouTube"],
+    ["organic_x", "X"],
+    ["organic_linkedin", "LinkedIn"],
+  ];
+  settled.forEach((r, i) => {
+    if (r.status !== "rejected") return;
+    const [channel, label] = channels[i]!;
+    store.unknown({
+      channel,
+      reason: `${label} profile could not be read (${errMsg(r.reason)}) — stats unknown`,
+      manualCheck: manual[channel],
+    });
+  });
+}
+
+/** One line out of a rejected promise. */
+function errMsg(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 /** Accounts the site doesn't link: one Google query, keep handles that carry the brand. */
@@ -89,6 +112,14 @@ async function tiktok(ctx: Ctx, handle: string, matchedBy?: string): Promise<voi
   const map = (v: any) => ({ id: String(v.aweme_id), views: num(v.statistics?.play_count), likes: num(v.statistics?.digg_count), comments: num(v.statistics?.comment_count), shares: num(v.statistics?.share_count), saves: num(v.statistics?.collect_count), created: v.create_time as number, hook: clip(v.desc, 160), isAd: Boolean(v.is_ads), url: v.share_url?.split("?")[0] ?? `https://www.tiktok.com/@${handle}/video/${v.aweme_id}`, cover: v.video?.cover?.url_list?.[0] ?? v.video?.origin_cover?.url_list?.[0] ?? v.video?.dynamic_cover?.url_list?.[0], play: v.video?.play_addr?.url_list?.[0] });
   const recent = ((latest?.aweme_list ?? []) as any[]).map(map);
   const top = ((popular?.aweme_list ?? []) as any[]).map(map).sort((a, b) => b.views - a.views);
+  // The profile knows how many videos exist; if we could not list them, "no posts" is a lie.
+  if (!recent.length && Number(profile?.stats?.videoCount ?? 0) > 0) {
+    ctx.store.unknown({
+      channel: "organic_tiktok",
+      reason: "TikTok video list could not be read (API blocked or empty) — posting cadence unknown",
+      manualCheck: `https://www.tiktok.com/@${handle}`,
+    });
+  }
   const te = ctx.store.add({
     source: "tiktok",
     kind: "derivation",
@@ -179,6 +210,14 @@ async function x(ctx: Ctx, handle: string): Promise<void> {
     created: Date.parse(t.legacy?.created_at) / 1000,
     url: t.url,
   }));
+  // The profile knows how many posts exist; if we could not list them, "no posts" is a lie.
+  if (!tweets.length && Number(profile?.legacy?.tweet_count ?? profile?.tweet_count ?? 0) > 0) {
+    ctx.store.unknown({
+      channel: "organic_x",
+      reason: "X timeline could not be read (API blocked or empty) — posting cadence unknown",
+      manualCheck: `https://x.com/${handle}`,
+    });
+  }
   const xe = ctx.store.add({
     source: "x",
     kind: "derivation",

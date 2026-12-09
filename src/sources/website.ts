@@ -1,7 +1,7 @@
 import type { Ctx } from "../context.js";
 import { clip, fetchText, type FetchedPage } from "../http.js";
 import { brandFromDomain } from "../target.js";
-import { extractAppIds, extractFounderNames, extractPeople, extractSocials, extractUtms, pageFacts, pickKeyPages, pricingSignals, visibleText } from "./html.js";
+import { detectBotWall, extractAppIds, extractFounderNames, extractPeople, extractSocials, extractUtms, pageFacts, pickKeyPages, pricingSignals, visibleText } from "./html.js";
 import { detectTags, mergeTags, type DetectedTag } from "./tracking.js";
 
 const PROOF = [
@@ -38,6 +38,16 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
       return;
     }
     throw new Error(`homepage returned HTTP ${home.status} — blocked by site WAF/Cloudflare from the server IP; run locally or provide the GTM container ID`);
+  }
+  // A 200 that is really a challenge page (Amazon "Robot Check", Cloudflare, …) is a
+  // block, not a homepage: everything we would read from it would be a false negative.
+  const homeWall = detectBotWall({ status: home.status, body: home.body, contentType: home.contentType });
+  if (homeWall) {
+    if (manualIds.length) {
+      await collectFromSuppliedGtm(ctx, target.url, manualIds, `bot-check page (${homeWall})`);
+      return;
+    }
+    throw new Error(`homepage served a bot-check page (${homeWall}) — blocked from the server IP; run locally or provide the GTM container ID`);
   }
   const finalUrl = home.finalUrl;
   // Follow the redirect: ads, SEO and history should look at the domain they actually use.
@@ -131,7 +141,7 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
     ...containers.map(c => c.filter(t => t.id !== "gtm")),
     ...bundles.flatMap(b => (b.status === "fulfilled" ? [b.value] : [])),
   );
-  addTracking(ctx, tags, finalUrl, gtmIds, manualIds);
+  addTracking(ctx, tags, finalUrl, gtmIds, manualIds, true);
   registerPixelUnknowns(ctx, tags, true);
 
   // Key pages: pricing / about / affiliate / demo tell monetization + motion.
@@ -141,9 +151,22 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
   const wanted = (["pricing", "about", "affiliate", "demo"] as const).filter(k => keyPages[k]);
   const pages = await Promise.allSettled(wanted.map(k => fetchText(keyPages[k]!, { timeoutMs: 12_000 })));
   let pricingText = /pricing|plans/i.test(finalUrl) ? text : "";
+  let pricingBlocked: string | undefined;
   pages.forEach((p, i) => {
     const kind = wanted[i]!;
     if (p.status !== "fulfilled" || p.value.status >= 400) return;
+    // A key page that answers with a challenge page was not read: skip it instead of
+    // turning the wall into "no pricing page", "no affiliate program", …
+    const wall = detectBotWall({ status: p.value.status, body: p.value.body, contentType: p.value.contentType });
+    if (wall) {
+      ctx.store.unknown({
+        channel: "website",
+        reason: `Key page /${kind} served a bot-check page (${wall}) — that page was not read`,
+        manualCheck: p.value.finalUrl,
+      });
+      if (kind === "pricing") pricingBlocked = wall;
+      return;
+    }
     const html = p.value.body;
     const pf = pageFacts(html, p.value.finalUrl);
     const body = visibleText(html);
@@ -164,18 +187,22 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
   store.add({
     source: "website",
     kind: "derivation",
-    title: `Monetization: ${describePricing(pricing)}`,
+    title: `Monetization: ${pricingBlocked ? `unknown — pricing page served a bot-check page (${pricingBlocked})` : describePricing(pricing)}`,
     url: keyPages.pricing ?? finalUrl,
-    data: { ...pricing, pricingPageFound: Boolean(keyPages.pricing) },
+    data: { ...pricing, pricingPageFound: Boolean(keyPages.pricing), pricingPageUnknown: Boolean(pricingBlocked) },
   });
 }
 
-function addTracking(ctx: Ctx, tags: DetectedTag[], url: string, gtmIds: string[], manualIds: string[] = []): void {
+function addTracking(ctx: Ctx, tags: DetectedTag[], url: string, gtmIds: string[], manualIds: string[] = [], homepageSeen = true): void {
   const pixels = tags.filter(t => t.category === "ads_pixel" || t.category === "attribution");
   ctx.store.add({
     source: "tracking",
     kind: "observation",
-    title: pixels.length ? `Ad/attribution pixels: ${pixels.map(p => p.name).join(", ")}` : "No ad pixels detected on homepage (or loaded server-side)",
+    title: pixels.length
+      ? `Ad/attribution pixels: ${pixels.map(p => p.name).join(", ")}`
+      : homepageSeen
+        ? "No ad pixels detected on homepage (or loaded server-side)"
+        : "Ad/attribution pixels: none found in the supplied GTM container (the homepage itself was blocked)",
     url,
     data: {
       pixels,
@@ -198,12 +225,12 @@ function addTracking(ctx: Ctx, tags: DetectedTag[], url: string, gtmIds: string[
 async function collectFromSuppliedGtm(ctx: Ctx, url: string, manualIds: string[], detail: string): Promise<void> {
   ctx.store.unknown({
     channel: "website",
-    reason: `Homepage blocked (${detail}) — likely WAF/Cloudflare blocking the server IP; run locally for full homepage evidence`,
+    reason: `Homepage blocked — ${detail} — likely WAF/Cloudflare blocking the server IP; run locally for full homepage evidence`,
     manualCheck: url,
   });
   const containers = await scanGtmContainers(manualIds, manualIds);
   const tags = mergeTags(...containers.map(c => c.filter(t => t.id !== "gtm")));
-  addTracking(ctx, tags, url, manualIds, manualIds);
+  addTracking(ctx, tags, url, manualIds, manualIds, false);
   registerPixelUnknowns(ctx, tags, false);
 }
 

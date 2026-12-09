@@ -292,6 +292,70 @@ export function visibleText(html: string): string {
   return (root.querySelector("body") ?? root).text.replace(/\s+/g, " ").trim();
 }
 
+// --- Bot walls -------------------------------------------------------------
+
+/** A page as the collector saw it: enough to tell a challenge page from a real page. */
+export interface BotWallPage {
+  status: number;
+  body: string;
+  contentType?: string;
+}
+
+/**
+ * Challenge pages we can recognise. A hit means "the site answered with a wall,
+ * not with the page" — the response is a block, not evidence about the company.
+ */
+const BOT_WALL_MARKERS: [RegExp, string][] = [
+  [/robot\s*check|api-services-support@amazon\.com|\/errors\/validateCaptcha/i, "Amazon robot check"],
+  [/just a moment\b|cf-chl|challenge-platform|attention required!\s*\|\s*cloudflare/i, "Cloudflare challenge"],
+  [/awswaf\.com|AwsWafIntegration|window\.gokuProps/, "AWS WAF challenge"],
+  [/px-captcha|perimeterx/i, "PerimeterX challenge"],
+  [/captcha-delivery\.com|datadome/i, "DataDome challenge"],
+  [/_incapsula_resource|incapsula|imperva/i, "Imperva / Incapsula block"],
+  [/verify (?:that )?you are (?:a )?human|verify (?:that )?you'?re not a robot|are you a robot|confirm (?:that )?you'?re (?:not a robot|human)|checking your browser/i, "human-verification challenge"],
+];
+
+/** Akamai serves "Access Denied" plus a reference number; the number is the tell. */
+const AKAMAI_DENIED = /access denied/i;
+const AKAMAI_REF = /reference\s*#\s*[\d.]+/i;
+
+/** Titles a wall uses — none of them names a company, so a site title rules the wall out. */
+const WALL_TITLES = /^(?:just a moment|access denied|access to this page has been denied|attention required|robot check|forbidden|error|403 forbidden|404 not found|security check|one more step|captcha|blocked|redirecting)/i;
+
+const HTMLISH = /<\s*[a-z!/]/i;
+
+/**
+ * Is this response a bot wall / challenge page instead of the page we asked for?
+ *
+ * Conservative by design: a marker is proof. The stub-page rule only fires for a
+ * 2xx HTML response with almost no text, no links and no site title — the shape
+ * every JS-gate and WAF stub shares. A normal small site keeps its title and
+ * links, so it is never mistaken for a wall.
+ */
+export function detectBotWall(page: BotWallPage): string | null {
+  const body = page.body ?? "";
+  if (!body.trim()) return null;
+  const root = HTMLISH.test(body) ? parse(body, { comment: false, blockTextElements: { script: true, style: true, noscript: false } }) : null;
+  const text = root ? (root.querySelector("body") ?? root).text.replace(/\s+/g, " ").trim() : body.trim();
+  const title = (root?.querySelector("title")?.text ?? "").replace(/\s+/g, " ").trim();
+  // Vendor scripts (Cloudflare challenge-platform, DataDome, Imperva, PerimeterX) also load on
+  // normal pages, so a marker only proves a wall on a small page or one with a wall-style title.
+  const wallShaped = text.length < 1500 || WALL_TITLES.test(title);
+  if (wallShaped) {
+    for (const [re, reason] of BOT_WALL_MARKERS) if (re.test(body)) return reason;
+    if (AKAMAI_DENIED.test(body) && AKAMAI_REF.test(body)) return "Akamai block";
+  }
+  // A 4xx/5xx is a block by status, not by shape — that is the caller's business.
+  if (page.status >= 400) return null;
+  if (!root) return null;
+  const ct = (page.contentType ?? "").toLowerCase();
+  if (ct && !/text\/html|application\/xhtml|text\/plain|application\/xml|text\/xml/.test(ct)) return null;
+  if (text.length >= 200) return null;
+  if (root.querySelectorAll("a[href]").length > 0) return null;
+  if (title && !WALL_TITLES.test(title)) return null; // a real site title: not a wall
+  return "stub page (no text, no links)";
+}
+
 const NOT_NAME = new Set(
   "the our meet about team founder founders cofounder co-founder ceo cto coo cmo chief officer head of and inc llc ltd gmbh app apps ai labs studio studios company product products technologies technology software group partners capital ventures we us you my your his her their read more learn join contact today new free pro january february march april may june july august september october november december".split(" "),
 );

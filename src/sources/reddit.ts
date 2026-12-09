@@ -5,6 +5,34 @@
 import { addContent, type Ctx } from "../context.js";
 import { clip } from "../http.js";
 
+/**
+ * One API call and how it went. Reddit blocks datacentre IPs hard, and a blocked
+ * call that is read as "no results" is the worst possible lie: it turns a block
+ * into "0 threads naming the brand".
+ */
+interface Attempt<T> {
+  ok: boolean;
+  data: T | null;
+  status?: number;
+  error?: string;
+}
+
+async function attempt<T>(fn: () => Promise<T | null>): Promise<Attempt<T>> {
+  try {
+    const data = await fn();
+    if (data == null) return { ok: false, data: null, error: "empty or non-JSON response" };
+    return { ok: true, data };
+  } catch (err) {
+    const status = typeof (err as { status?: unknown } | null)?.status === "number" ? (err as { status: number }).status : undefined;
+    return { ok: false, data: null, status, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** A response only counts when it carries the array we expect to count. */
+const hasPosts = (d: any): boolean => Array.isArray(d?.posts);
+const hasResults = (d: any): boolean => Array.isArray(d?.results);
+const hasComments = (d: any): boolean => Array.isArray(d?.comments);
+
 const SELF_PROMO = /\b(?:i|we) (?:just )?(?:built|made|created|launched|developed|shipped)\b|\bmy (?:app|startup|tool|side ?project|product|saas)\b|\bfeedback on my\b|\bshow ?off\b/i;
 const norm = (s: unknown) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const brandRe = (brand: string) => brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "[\\s-]?");
@@ -93,16 +121,31 @@ export async function collectReddit(ctx: Ctx): Promise<void> {
   const founderKeys = found.founderHints.map(h => norm(h.name.split(/\s+/).pop())).filter(k => k.length >= 5);
   const label = domain?.split(".")[0];
   const [byBrand, byDomain, top, google, sub] = await Promise.all([
-    sc.get<any>("/v1/reddit/search", { query: `"${brand}"` }).catch(() => null),
-    domain ? sc.get<any>("/v1/reddit/search", { query: label && norm(label) !== norm(brand) ? `${domain} OR ${label}` : domain }).catch(() => null) : null,
-    sc.can(6) ? sc.get<any>("/v1/reddit/search", { query: `"${brand}"`, sort: "top", timeframe: "year" }).catch(() => null) : null,
-    sc.can(6) ? sc.get<any>("/v1/google/search", { query: `site:reddit.com "${brand}"` }).catch(() => null) : null,
-    ownGuess.length >= 3 && sc.can(6) ? sc.get<any>("/v1/reddit/subreddit/details", { subreddit: ownGuess }).catch(() => null) : null,
+    attempt(() => sc.get<any>("/v1/reddit/search", { query: `"${brand}"` })),
+    domain ? attempt(() => sc.get<any>("/v1/reddit/search", { query: label && norm(label) !== norm(brand) ? `${domain} OR ${label}` : domain })) : Promise.resolve<Attempt<any> | null>(null),
+    sc.can(6) ? attempt(() => sc.get<any>("/v1/reddit/search", { query: `"${brand}"`, sort: "top", timeframe: "year" })) : Promise.resolve<Attempt<any> | null>(null),
+    sc.can(6) ? attempt(() => sc.get<any>("/v1/google/search", { query: `site:reddit.com "${brand}"` })) : Promise.resolve<Attempt<any> | null>(null),
+    ownGuess.length >= 3 && sc.can(6) ? attempt(() => sc.get<any>("/v1/reddit/subreddit/details", { subreddit: ownGuess })) : Promise.resolve<Attempt<any> | null>(null),
   ]);
+
+  // Every search that did not answer cleanly is a failure, not a zero.
+  const failures: { label: string; detail: string }[] = [];
+  const check = (label: string, res: Attempt<any> | null, valid: (d: any) => boolean) => {
+    if (!res) return; // optional call that was never attempted
+    if (!res.ok) {
+      failures.push({ label, detail: res.status ? `HTTP ${res.status}` : res.error ?? "request failed" });
+      return;
+    }
+    if (!valid(res.data)) failures.push({ label, detail: "empty or non-JSON response" });
+  };
+  check("brand search", byBrand, hasPosts);
+  check("domain search", byDomain, hasPosts);
+  check("top-posts search", top, hasPosts);
+  check("Google site:reddit.com search", google, hasResults);
 
   const seen = new Set<string>();
   const posts: RedditPost[] = [];
-  for (const p of [...(byBrand?.posts ?? []), ...(byDomain?.posts ?? []), ...(top?.posts ?? [])] as any[]) {
+  for (const p of [...(byBrand?.data?.posts ?? []), ...(byDomain?.data?.posts ?? []), ...(top?.data?.posts ?? [])] as any[]) {
     if (!p?.id || seen.has(p.id)) continue;
     seen.add(p.id);
     const c = classifyPost(p, brand, domain, founderKeys);
@@ -115,8 +158,15 @@ export async function collectReddit(ctx: Ctx): Promise<void> {
   await Promise.all(
     deep.map(async t => {
       if (!sc.can(3)) return;
-      const res = await sc.get<any>("/v1/reddit/post/comments", { url: t.url }).catch(() => null);
-      walkComments(res?.comments ?? [], c => {
+      const res = await attempt(() => sc.get<any>("/v1/reddit/post/comments", { url: t.url }));
+      if (!res.ok || !hasComments(res.data)) {
+        failures.push({
+          label: `comments on "${clip(t.title, 40)}"`,
+          detail: res.ok ? "empty or non-JSON response" : res.status ? `HTTP ${res.status}` : res.error ?? "request failed",
+        });
+        return;
+      }
+      walkComments(res.data.comments, c => {
         const body = String(c.body ?? "");
         if (!mentions(body, brand, domain)) return;
         brandComments.push({ author: c.author, score: c.score ?? 0, body: clip(body, 280), affiliated: affiliated(body, c.author, brand, founderKeys), thread: t.title, url: c.url, date: c.created_at_iso?.slice(0, 10) });
@@ -132,53 +182,75 @@ export async function collectReddit(ctx: Ctx): Promise<void> {
 
   const brandNorm = norm(brand);
   const ownSub =
-    sub && sub.display_name
+    sub?.ok && sub.data?.display_name
       ? {
-          name: sub.display_name as string,
-          weeklyActive: sub.weekly_active_users ?? null,
-          weeklyContributions: sub.weekly_contributions ?? null,
-          created: String(sub.created_at ?? "").slice(0, 10),
-          description: clip(sub.description, 200),
+          name: sub.data.display_name as string,
+          weeklyActive: sub.data.weekly_active_users ?? null,
+          weeklyContributions: sub.data.weekly_contributions ?? null,
+          created: String(sub.data.created_at ?? "").slice(0, 10),
+          description: clip(sub.data.description, 200),
           linkedFromSite: Boolean(found.socials.reddit),
-          note: found.socials.reddit ? "linked from the company site" : String(sub.description ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").includes(brandNorm) ? "brand-named subreddit (may be fan-run)" : "same name as the brand — may be unrelated",
+          note: found.socials.reddit ? "linked from the company site" : String(sub.data.description ?? "").toLowerCase().replace(/[^a-z0-9]/g, "").includes(brandNorm) ? "brand-named subreddit (may be fan-run)" : "same name as the brand — may be unrelated",
         }
       : null;
 
-  const ranking = ((google?.results ?? []) as any[])
+  const ranking = ((google?.data?.results ?? []) as any[])
     .filter(r => /reddit\.com\/r\//.test(r.url))
     .slice(0, 8)
     .map(r => ({ title: clip(r.title, 140), subreddit: String(r.url).match(/\/r\/([^/]+)/)?.[1], url: r.url, snippet: clip(r.description, 180) }));
 
-  const re1 = store.add({
-    source: "reddit",
-    kind: "derivation",
-    title: `Reddit marketing: ${affiliatedPosts.length} brand/founder posts, ${affiliatedComments.length} brand/founder replies in big threads${ownSub ? `, r/${ownSub.name} (${ownSub.weeklyActive?.toLocaleString?.("en-US") ?? "?"} weekly active, ${ownSub.note})` : ""}`,
-    url: `https://www.reddit.com/search/?q=${q}`,
-    data: {
-      affiliatedPosts: affiliatedPosts.slice(0, 8),
-      affiliatedComments: affiliatedComments.slice(0, 8),
-      launchPosts: posts.filter(p => p.selfPromo).slice(0, 6),
-      ownSubreddit: ownSub,
-      note: "Affiliation is inferred from usernames and phrases like \"I'm the founder\" / \"we built\" — verify before citing as fact.",
-    },
-  });
-  const re2 = store.add({
-    source: "reddit",
-    kind: "observation",
-    title: `Reddit mentions: ${posts.length} threads naming ${brand} across ${Object.keys(subs).length} subreddits, ${posts.filter(p => p.comparison).length} comparison threads, ${recommendations.length} organic mentions in comments`,
-    url: `https://www.reddit.com/search/?q=${q}`,
-    data: {
-      subreddits: Object.fromEntries(Object.entries(subs).sort((a, b) => b[1] - a[1]).slice(0, 12)),
-      topThreads: [...posts].sort((a, b) => b.score - a.score).slice(0, 8),
-      comparisonThreads: posts.filter(p => p.comparison).slice(0, 6),
-      askThreads: posts.filter(p => ASK.test(p.title)).slice(0, 6),
-      organicMentions: recommendations.slice(0, 8),
-    },
-  });
-  addContent(ctx, posts.filter(p => p.affiliated).map(p => threadItem(p, ["brand/founder post"])), re1.id);
-  addContent(ctx, affiliatedComments.map((c, i) => ({ id: `rc:${c.url ?? i}`, platform: "reddit" as const, kind: "comment" as const, url: c.url ?? "", text: c.body, author: `u/${c.author}`, date: c.date, metrics: { score: c.score }, tags: ["brand/founder reply"], title: `in: ${c.thread}` })), re1.id);
-  addContent(ctx, [...posts].sort((a, b) => b.score - a.score).map(p => threadItem(p, [p.comparison ? "comparison" : "", ASK.test(p.title) ? "asks for recommendations" : ""].filter(Boolean))), re2.id);
-  addContent(ctx, recommendations.slice(0, 10).map((c, i) => ({ id: `rc:${c.url ?? `m${i}`}`, platform: "reddit" as const, kind: "comment" as const, url: c.url ?? "", text: c.body, author: `u/${c.author}`, date: c.date, metrics: { score: c.score }, tags: ["organic mention"], title: `in: ${c.thread}` })), re2.id);
+  // A blocked Reddit is an Unknown, never a zero. Zero-count observations are only
+  // honest when every search actually answered with a usable response.
+  const blocked = failures.length > 0;
+  if (blocked) {
+    const detail = [...new Set(failures.map(f => f.detail))].slice(0, 2).join(", ");
+    const reason = `Reddit blocked or rate-limited the server (${detail}) — check by hand`;
+    store.unknown({ channel: "reddit_marketing", reason, manualCheck: `https://www.reddit.com/search/?q=${q}` });
+    store.unknown({ channel: "community", reason, manualCheck: `https://www.reddit.com/search/?q=${q}` });
+  }
+  const partialNote = blocked ? `Partial sample — ${failures.map(f => `${f.label} (${f.detail})`).slice(0, 4).join("; ")}; counts are a lower bound` : "";
+
+  const re1 =
+    !blocked || affiliatedPosts.length > 0 || affiliatedComments.length > 0
+      ? store.add({
+          source: "reddit",
+          kind: "derivation",
+          title: `Reddit marketing: ${affiliatedPosts.length} brand/founder posts, ${affiliatedComments.length} brand/founder replies in big threads${ownSub ? `, r/${ownSub.name} (${ownSub.weeklyActive?.toLocaleString?.("en-US") ?? "?"} weekly active, ${ownSub.note})` : ""}`,
+          url: `https://www.reddit.com/search/?q=${q}`,
+          data: {
+            affiliatedPosts: affiliatedPosts.slice(0, 8),
+            affiliatedComments: affiliatedComments.slice(0, 8),
+            launchPosts: posts.filter(p => p.selfPromo).slice(0, 6),
+            ownSubreddit: ownSub,
+            note: [partialNote, "Affiliation is inferred from usernames and phrases like \"I'm the founder\" / \"we built\" — verify before citing as fact."].filter(Boolean).join(" "),
+          },
+        })
+      : null;
+  const re2 =
+    !blocked || posts.length > 0
+      ? store.add({
+          source: "reddit",
+          kind: "observation",
+          title: `Reddit mentions: ${posts.length} threads naming ${brand} across ${Object.keys(subs).length} subreddits, ${posts.filter(p => p.comparison).length} comparison threads, ${recommendations.length} organic mentions in comments`,
+          url: `https://www.reddit.com/search/?q=${q}`,
+          data: {
+            subreddits: Object.fromEntries(Object.entries(subs).sort((a, b) => b[1] - a[1]).slice(0, 12)),
+            topThreads: [...posts].sort((a, b) => b.score - a.score).slice(0, 8),
+            comparisonThreads: posts.filter(p => p.comparison).slice(0, 6),
+            askThreads: posts.filter(p => ASK.test(p.title)).slice(0, 6),
+            organicMentions: recommendations.slice(0, 8),
+            ...(partialNote ? { note: partialNote } : {}),
+          },
+        })
+      : null;
+  if (re1) {
+    addContent(ctx, posts.filter(p => p.affiliated).map(p => threadItem(p, ["brand/founder post"])), re1.id);
+    addContent(ctx, affiliatedComments.map((c, i) => ({ id: `rc:${c.url ?? i}`, platform: "reddit" as const, kind: "comment" as const, url: c.url ?? "", text: c.body, author: `u/${c.author}`, date: c.date, metrics: { score: c.score }, tags: ["brand/founder reply"], title: `in: ${c.thread}` })), re1.id);
+  }
+  if (re2) {
+    addContent(ctx, [...posts].sort((a, b) => b.score - a.score).map(p => threadItem(p, [p.comparison ? "comparison" : "", ASK.test(p.title) ? "asks for recommendations" : ""].filter(Boolean))), re2.id);
+    addContent(ctx, recommendations.slice(0, 10).map((c, i) => ({ id: `rc:${c.url ?? `m${i}`}`, platform: "reddit" as const, kind: "comment" as const, url: c.url ?? "", text: c.body, author: `u/${c.author}`, date: c.date, metrics: { score: c.score }, tags: ["organic mention"], title: `in: ${c.thread}` })), re2.id);
+  }
   if (ranking.length) {
     const re3 = store.add({ source: "reddit", kind: "observation", title: `Reddit threads ranking on Google for "${brand}": ${ranking.length} (top: ${ranking[0]!.title})`, url: `https://www.google.com/search?q=${encodeURIComponent(`site:reddit.com "${brand}"`)}`, data: ranking });
     addContent(ctx, ranking.map(r => ({ id: `reddit:${String(r.url).match(/comments\/([a-z0-9]+)/)?.[1] ?? r.url}`, platform: "reddit" as const, kind: "thread" as const, url: r.url, title: r.title, text: r.snippet || undefined, author: r.subreddit ? `r/${r.subreddit}` : undefined, tags: ["ranks on Google"] })), re3.id);
