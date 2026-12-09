@@ -38,6 +38,12 @@ export interface RunOptions {
   log?: (msg: string) => void;
   /** Structured progress for UIs: website first, then the areas in parallel. */
   onStage?: (stage: "website" | Area, state: "start" | "done" | "error", detail?: string) => void;
+  /** Optional prior bundle to resume from (skips areas that already succeeded). */
+  resumeFrom?: EvidenceBundle;
+  /** Called after website and after each area completes so partial runs can be checkpointed. */
+  onCheckpoint?: (partial: EvidenceBundle) => void | Promise<void>;
+  /** Abort signal to stop collection cleanly. */
+  signal?: AbortSignal;
 }
 
 export interface EvidenceBundle {
@@ -61,19 +67,85 @@ export interface EvidenceBundle {
 export const VERSION = "0.1.0";
 
 export async function reverseEngineer(input: string, opts: RunOptions = {}): Promise<EvidenceBundle> {
-  const target = parseTarget(input);
+  const prev = opts.resumeFrom;
+  const target = prev?.target ? { ...prev.target } : parseTarget(input);
   const store = new EvidenceStore();
   const sc = scrapeCreatorsFromEnv(opts.maxCredits ?? Number(process.env.REM_MAX_CREDITS ?? 50));
   const log = opts.log ?? (() => {});
-  const ctx: Ctx = { target, store, sc, log, content: [], found: { socials: { ...opts.handles }, people: [], appStoreIds: [], playIds: [], logos: [], founderHints: [] } };
+  const ctx: Ctx = {
+    target,
+    store,
+    sc,
+    log,
+    content: prev?.content ? [...prev.content] : [],
+    found: prev?.discovered
+      ? {
+          ...prev.discovered,
+          socials: { ...prev.discovered.socials, ...opts.handles },
+          people: [...(prev.discovered.people ?? [])],
+          appStoreIds: [...(prev.discovered.appStoreIds ?? [])],
+          playIds: [...(prev.discovered.playIds ?? [])],
+          logos: [...(prev.discovered.logos ?? [])],
+          founderHints: [...(prev.discovered.founderHints ?? [])],
+        }
+      : { socials: { ...opts.handles }, people: [], appStoreIds: [], playIds: [], logos: [], founderHints: [] },
+  };
+  const prevSources = prev?.sources ?? [];
+  const areaSucceeded = (labels: string[]) =>
+    Boolean(prev) &&
+    labels.some(l => prevSources.some(r => r.source === l && r.status !== "error")) &&
+    !labels.some(l => prevSources.some(r => r.source === l && r.status === "error"));
+
+  if (prev) {
+    // Keep evidence, unknowns, and non-error SourceRuns so retried areas record fresh runs.
+    store.hydrate({
+      evidence: prev.evidence,
+      unknowns: prev.unknowns,
+      sources: prevSources.filter(r => r.status !== "error"),
+    });
+  }
+
+  const harness = loadHarness();
+  const generatedAt = prev?.generatedAt ?? new Date().toISOString();
+  const prevCredits = prev?.credits?.scrapecreators ?? null;
+  const buildBundle = (): EvidenceBundle => {
+    const logos = rankLogos(ctx.found.logos, target.domain);
+    const totalCredits = sc ? (prevCredits ?? 0) + sc.spent : prevCredits;
+    return {
+      tool: { name: "reverse-engineer-marketing", version: VERSION },
+      harness: { version: harness.version, sha: harness.sha },
+      target,
+      generatedAt,
+      brand: ctx.found.brandName ?? target.brand ?? target.domain ?? input,
+      discovered: ctx.found,
+      scorecard: scorecard(store),
+      evidence: [...store.items],
+      unknowns: [...store.unknowns],
+      sources: [...store.runs],
+      credits: { scrapecreators: totalCredits },
+      content: [...ctx.content],
+      identity: {
+        logo: logos[0]?.url,
+        logos,
+        founders: (store.bySource("founders")[0]?.data as Founder[] | undefined) ?? mergeFounders(ctx.found.founderHints),
+      },
+    };
+  };
+
   const want = (a: Area) => !opts.only?.length || opts.only.includes(a);
   const stage = opts.onStage ?? (() => {});
   const timed = async (name: "website" | Area, labels: string[], fn: () => Promise<void>) => {
+    if (opts.signal?.aborted) throw new Error("Aborted");
+    if (areaSucceeded(labels)) {
+      stage(name, "done");
+      return;
+    }
     stage(name, "start");
     const before = store.runs.length;
     await fn();
     const failed = store.runs.slice(before).filter(r => r.status === "error" && labels.includes(r.source));
     stage(name, failed.length ? "error" : "done", failed.map(f => f.reason).join("; ") || undefined);
+    await opts.onCheckpoint?.(buildBundle());
   };
 
   // App-store links: resolve the developer website first, then scan it like any site.
@@ -105,27 +177,7 @@ export async function reverseEngineer(input: string, opts: RunOptions = {}): Pro
     }),
   );
 
-  const harness = loadHarness();
-  const logos = rankLogos(ctx.found.logos, target.domain);
-  return {
-    tool: { name: "reverse-engineer-marketing", version: VERSION },
-    harness: { version: harness.version, sha: harness.sha },
-    target,
-    generatedAt: new Date().toISOString(),
-    brand: ctx.found.brandName ?? target.brand ?? target.domain ?? input,
-    discovered: ctx.found,
-    scorecard: scorecard(store),
-    evidence: store.items,
-    unknowns: store.unknowns,
-    sources: store.runs,
-    credits: { scrapecreators: sc ? sc.spent : null },
-    content: ctx.content,
-    identity: {
-      logo: logos[0]?.url,
-      logos,
-      founders: (store.bySource("founders")[0]?.data as Founder[] | undefined) ?? mergeFounders(ctx.found.founderHints),
-    },
-  };
+  return buildBundle();
 }
 
 export { parseTarget } from "./target.js";

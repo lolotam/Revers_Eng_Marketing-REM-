@@ -141,13 +141,43 @@ h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.04; letter-spacing: -1.6p
 }
 .recent { display: grid; gap: 2px; }
 .recent a {
-  display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; text-decoration: none;
+  display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; text-decoration: none;
   transition: background .12s var(--ease);
 }
 .recent a:hover { background: var(--surface-2); }
 .recent .favicon { width: 22px; height: 22px; border-radius: 6px; background: var(--surface-2); flex: none; object-fit: contain; }
-.recent .when { margin-left: auto; color: var(--faint); font-size: 13px; }
-.recent .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; }
+.recent .when { margin-left: auto; color: var(--faint); font-size: 12px; white-space: nowrap; }
+.recent .tag { font-size: 10.5px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 0 5px; white-space: nowrap; }
+.recent-dock {
+  position: fixed; top: 56px; right: 0; bottom: 0; z-index: 30;
+  pointer-events: none;
+}
+.recent-tab {
+  position: fixed; right: 0; top: 50%; transform: translateY(-50%);
+  pointer-events: auto;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 14px 8px; border-radius: 12px 0 0 12px;
+  background: var(--surface); border: 1px solid var(--border); border-right: 0;
+  box-shadow: var(--shadow); cursor: pointer; color: var(--muted);
+  font-size: 12px; font-weight: 600;
+  transition: color .15s var(--ease), background .15s var(--ease), opacity .2s var(--ease);
+}
+.recent-tab:hover { color: var(--text); background: var(--surface-2); }
+.recent-tab .rlabel { writing-mode: vertical-rl; transform: rotate(180deg); letter-spacing: .5px; text-transform: uppercase; font-size: 11px; }
+.recent-tab .rcount { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-size: 11px; }
+.recent-dock.open .recent-tab { opacity: 0; pointer-events: none; }
+.recent-panel {
+  position: fixed; top: 56px; right: 0; bottom: 0; width: min(350px, 90vw);
+  pointer-events: auto;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow);
+  display: flex; flex-direction: column;
+  transform: translateX(100%); transition: transform .22s var(--ease);
+}
+.recent-dock.open .recent-panel { transform: translateX(0); }
+.recent-head { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+.recent-head h3 { margin: 0; font-size: 14px; font-weight: 650; }
+.recent-body { padding: 10px; overflow: auto; flex: 1; }
+@media print { .recent-dock { display: none !important; } }
 
 /* Run view */
 .run { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 28px; max-width: 1240px; margin: 0 auto; padding: 28px 20px 80px; }
@@ -322,12 +352,49 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
   .search { flex-direction: column; }
   .search input { height: 44px; }
 }
+.pill.active { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
+.history-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 18px; }
+.history-head h1 { font-size: clamp(24px, 4vw, 32px); margin: 0; letter-spacing: -0.8px; }
+.history-search { flex: 1; min-width: 220px; height: 40px; border-radius: 11px; border: 1px solid var(--border); background: var(--surface); padding: 0 12px; outline: none; }
+.history-search:focus { border-color: var(--accent); }
+.history-list { display: grid; gap: 10px; }
+.hrow {
+  display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+  padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border);
+  transition: border-color .15s var(--ease);
+}
+.hrow:hover { border-color: var(--faint); }
+.hrow-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 220px; text-decoration: none; }
+.hrow-meta { font-size: 12.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.hrow-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.diff-card {
+  margin-bottom: 16px; padding: 14px 16px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+}
+.diff-card header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.diff-card h3 { margin: 0; font-size: 14px; }
+.diff-card .diff-body { font-size: 13px; color: var(--muted); display: grid; gap: 6px; }
+.diff-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.diff-chip { padding: 4px 9px; border-radius: 8px; background: var(--surface-2); font-size: 12px; color: var(--text); }
+.diff-chip b.up { color: var(--ok); }
+.diff-chip b.down { color: var(--err); }
+.tag.running { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.tag.failed { color: var(--err); border-color: color-mix(in srgb, var(--err) 40%, var(--border)); font-weight: 600; }
+.history-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+.error-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+@media print {
+  .top, .rail, .toolbar, .cta-card, .drawer, .scrim, dialog, .toast { display: none !important; }
+  .run { display: block !important; padding: 0 !important; max-width: 100% !important; }
+  .report { border: 0 !important; padding: 0 !important; box-shadow: none !important; }
+  body { background: #fff !important; color: #111 !important; }
+}
 </style>
 </head>
 <body>
 <header class="top">
   <a class="logo" href="#/"><span class="logo-mark">RE</span> REM <small>Reverse Engineer Marketing</small></a>
   <span class="spacer"></span>
+  <a class="pill" href="#/history" id="historyBtn">History</a>
   <button class="pill" id="keyPill" title="Scrape Creators key"><span class="dot" id="keyDot"></span><span id="keyLabel">Data key</span></button>
   <button class="pill" id="logoutBtn" hidden>Sign out</button>
   <a class="pill" href="https://github.com/dansugc/reverse-engineer-marketing" target="_blank" rel="noreferrer">GitHub</a>
@@ -362,11 +429,39 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
     <span>Without a Scrape Creators key you still get website, pixels, SEO, history and app data. Add one to unlock ad libraries, social stats and founders.</span>
     <button class="btn small ghost" data-open-key>Add key</button>
   </div>
+</main>
 
-  <div id="recentWrap" hidden>
-    <p class="label">Recent</p>
-    <div class="recent" id="recent"></div>
+<aside class="recent-dock" id="recentWrap" hidden>
+  <button type="button" class="recent-tab" id="recentTab" title="Recent scans">
+    <span class="rcount" id="recentCount">0</span>
+    <span class="rlabel">Recent</span>
+  </button>
+  <div class="recent-panel" id="recentPanel">
+    <div class="recent-head">
+      <h3>Recent scans</h3>
+      <span style="flex:1"></span>
+      <a class="btn small ghost" href="#/history">History →</a>
+      <button type="button" class="x" id="recentClose" aria-label="Close">✕</button>
+    </div>
+    <div class="recent-body">
+      <div class="recent" id="recent"></div>
+    </div>
   </div>
+</aside>
+
+<main id="historyView" class="home" hidden>
+  <div class="history-head">
+    <h1>Saved scans</h1>
+    <span class="badge" id="historyCount">0</span>
+    <input class="history-search" id="historySearch" placeholder="Filter by brand or domain…">
+    <a class="btn small" href="#/">New scan</a>
+  </div>
+  <div class="history-tabs" id="historyTabs">
+    <button class="chip" data-hfilter="all" aria-pressed="true">All <span id="hCountAll">0</span></button>
+    <button class="chip" data-hfilter="running" aria-pressed="false">Running <span id="hCountRunning">0</span></button>
+    <button class="chip" data-hfilter="failed" aria-pressed="false">Failed <span id="hCountFailed">0</span></button>
+  </div>
+  <div class="history-list" id="historyList"></div>
 </main>
 
 <main id="runView" class="run" hidden>
@@ -399,15 +494,24 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
         <button role="tab" data-tab="report" aria-selected="true">Report</button>
         <button role="tab" data-tab="content" aria-selected="false">Posts &amp; ads<span class="n" id="contentCount"></span></button>
       </div>
+      <div class="tabs" id="langTabs" hidden>
+        <button type="button" data-lang="en" aria-selected="true">EN</button>
+        <button type="button" data-lang="ar" aria-selected="false">عربي</button>
+      </div>
       <span class="status" id="status"></span>
       <span class="spacer" style="flex:1"></span>
       <span id="valBadge"></span>
-      <button class="btn small ghost" id="copyBtn" hidden>Copy Markdown</button>
-      <button class="btn small ghost" id="dlBtn" hidden>Download .md</button>
+      <button class="btn small ghost" id="refreshBtn" hidden title="Re-scan this target now and update results">Refresh</button>
+      <button class="btn small ghost" id="viewHtmlBtn" hidden>Open HTML</button>
+      <button class="btn small ghost" id="dlHtmlBtn" hidden>Save HTML</button>
+      <button class="btn small ghost" id="dlPdfBtn" hidden>Save PDF</button>
+      <button class="btn small ghost" id="dlBtn" hidden>Save .md</button>
+      <button class="btn small ghost" id="copyBtn" hidden>Copy</button>
       <button class="btn small ghost" id="cancelBtn" hidden>Cancel</button>
       <a class="btn small" href="#/">New</a>
     </div>
     <div class="error" id="error" hidden></div>
+    <div class="diff-card" id="diffCard" hidden></div>
     <div class="log" id="log" hidden></div>
     <article class="report" id="report" hidden></article>
     <aside class="cta-card" id="cta" hidden>
@@ -611,16 +715,49 @@ $("#effortSelect").addEventListener("change", () => {
   void saveDefaults();
 });
 
+let recentPinned = false;
+let recentTimer = null;
+
+function setRecentOpen(open, pin = false) {
+  const dock = $("#recentWrap");
+  if (!dock || dock.hidden) return;
+  if (pin) recentPinned = open;
+  dock.classList.toggle("open", open);
+}
+
+$("#recentTab").addEventListener("mouseenter", () => { clearTimeout(recentTimer); setRecentOpen(true); });
+$("#recentPanel").addEventListener("mouseenter", () => { clearTimeout(recentTimer); setRecentOpen(true); });
+$("#recentWrap").addEventListener("mouseleave", () => {
+  if (recentPinned) return;
+  recentTimer = setTimeout(() => setRecentOpen(false), 180);
+});
+$("#recentTab").addEventListener("click", () => setRecentOpen(true, true));
+$("#recentClose").addEventListener("click", () => setRecentOpen(false, true));
+document.addEventListener("click", e => {
+  if (recentPinned && !e.target.closest("#recentWrap")) setRecentOpen(false, true);
+});
+
 async function renderRecent() {
-  const runs = await api("/api/runs").catch(() => []);
+  const runs = await api("/api/runs?limit=50").catch(() => []);
   $("#recentWrap").hidden = !runs.length;
-  $("#recent").innerHTML = runs.slice(0, 12).map(r => `
-    <a href="#/run/${encodeURIComponent(r.id)}">
+  $("#recentCount").textContent = String(runs.length);
+  $("#recent").innerHTML = runs.map(r => {
+    const href = r.status === "running" && r.activeJobId
+      ? `#/run/${encodeURIComponent(r.id)}?job=${encodeURIComponent(r.activeJobId)}`
+      : `#/run/${encodeURIComponent(r.id)}`;
+    const tag = r.status === "running"
+      ? '<span class="tag running">Running…</span>'
+      : r.status === "failed"
+        ? '<span class="tag failed">Failed</span>'
+        : r.hasReport ? '<span class="tag">report</span>' : '<span class="tag">evidence</span>';
+    return `
+    <a href="${href}">
       <img class="favicon" src="${esc(safeUrl(r.logo || favicon(r.domain)))}" data-fallback="${esc(favicon(r.domain))}" onerror="if(this.src!==this.dataset.fallback){this.src=this.dataset.fallback}" referrerpolicy="no-referrer" alt="">
-      <span><strong>${esc(r.brand)}</strong> <span style="color:var(--faint)">${esc(r.domain || "")}</span></span>
-      ${r.hasReport ? '<span class="tag">report</span>' : '<span class="tag">evidence</span>'}
+      <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong>${esc(r.brand)}</strong> <span style="color:var(--faint);font-size:12px">${esc(r.domain || "")}</span></span>
+      ${tag}
       <span class="when">${ago(r.at)}</span>
-    </a>`).join("");
+    </a>`;
+  }).join("");
 }
 
 document.querySelectorAll("[data-ex]").forEach(b => b.addEventListener("click", () => { $("#url").value = b.dataset.ex; $("#url").focus(); }));
@@ -631,25 +768,27 @@ $("#form").addEventListener("submit", async e => {
   if (!url) return $("#url").focus();
   $("#go").disabled = true;
   try {
-    const { jobId } = await api("/api/runs", { method: "POST", body: JSON.stringify({ url, engine, model: selectedModel || undefined, effort: selectedEffort || undefined }) });
-    location.hash = `#/job/${jobId}`;
+    const { jobId, runId } = await api("/api/runs", { method: "POST", body: JSON.stringify({ url, engine, model: selectedModel || undefined, effort: selectedEffort || undefined }) });
+    location.hash = runId ? `#/run/${encodeURIComponent(runId)}?job=${jobId}` : `#/job/${jobId}`;
   } catch (err) { toast(err.message); }
   finally { $("#go").disabled = false; }
 });
 
 // ---- Run view -------------------------------------------------------------
 function resetRun(title) {
-  state = { stages: {}, bundle: null, markdown: "", runId: null, jobId: null, engine: null, done: false, logs: [] };
+  state = { stages: {}, bundle: null, markdown: "", markdownEn: "", markdownAr: "", lang: "en", runId: null, jobId: null, engine: null, model: null, done: false, logs: [], diff: null };
   $("#brand").textContent = title || "…";
   $("#domain").textContent = "";
   $("#logoSlot").replaceChildren();
   $("#foundersCard").hidden = true;
-  $("#report").hidden = true; $("#report").innerHTML = ""; $("#cta").hidden = true;
+  $("#report").hidden = true; $("#report").innerHTML = ""; $("#report").removeAttribute("dir"); $("#cta").hidden = true;
+  $("#diffCard").hidden = true; $("#diffCard").innerHTML = "";
   $("#log").hidden = true; $("#log").innerHTML = "";
   $("#error").hidden = true;
   $("#skeleton").hidden = false;
   $("#scoreCard").hidden = true; $("#metaCard").hidden = true;
-  $("#copyBtn").hidden = $("#dlBtn").hidden = $("#cancelBtn").hidden = true;
+  $("#langTabs").hidden = true;
+  $("#refreshBtn").hidden = $("#viewHtmlBtn").hidden = $("#dlHtmlBtn").hidden = $("#dlPdfBtn").hidden = $("#copyBtn").hidden = $("#dlBtn").hidden = $("#cancelBtn").hidden = true;
   $("#valBadge").innerHTML = "";
   $("#status").textContent = "";
   $("#tabs").hidden = true; $("#contentView").hidden = true; $("#grid").replaceChildren(); filter = "all";
@@ -801,6 +940,7 @@ function renderReport(streaming) {
     renderQueued = false;
     const el = $("#report");
     el.hidden = tab !== "report";
+    el.dir = state.lang === "ar" ? "rtl" : "ltr";
     $("#skeleton").hidden = true;
     // Model-written HTML: no images/media/forms (a prompt-injected report could beacon data via image URLs).
     const html = DOMPurify.sanitize(marked.parse(state.markdown, { gfm: true }), { ADD_ATTR: ["target"], FORBID_TAGS: ["img", "picture", "source", "video", "audio", "iframe", "object", "embed", "svg", "math", "form", "input", "button", "style", "link", "meta"], FORBID_ATTR: ["style", "srcset"], ALLOWED_URI_REGEXP: /^(?:https?:|#)/i });
@@ -850,11 +990,217 @@ function showValidation(v) {
   $("#valBadge").innerHTML = `<span class="badge ${v.ok ? "ok" : "warn"}" title="${esc(v.checks.map(c => `${c.ok ? "✓" : "✗"} ${c.name}: ${c.detail}`).join("\n"))}">${v.ok ? "✓ Evidence check passed" : `⚠ ${fails.length} check${fails.length > 1 ? "s" : ""} failed`}</span>`;
 }
 
-function finishReport(markdown) {
-  state.markdown = markdown;
+function updateLangButtons() {
+  document.querySelectorAll("#langTabs [data-lang]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.lang === state.lang)));
+}
+
+function finishReport(markdown, markdownAr) {
+  state.markdownEn = markdown;
+  if (markdownAr) state.markdownAr = markdownAr;
+  state.markdown = state.lang === "ar" && state.markdownAr ? state.markdownAr : markdown;
   renderReport(false);
+  updateLangButtons();
+  $("#langTabs").hidden = !state.markdownEn;
   $("#cta").hidden = false;
-  $("#copyBtn").hidden = $("#dlBtn").hidden = false;
+  $("#refreshBtn").hidden = !state.bundle;
+  $("#viewHtmlBtn").hidden = $("#dlHtmlBtn").hidden = $("#dlPdfBtn").hidden = $("#copyBtn").hidden = $("#dlBtn").hidden = false;
+}
+
+$("#langTabs").addEventListener("click", async e => {
+  const b = e.target.closest("[data-lang]");
+  if (!b || !state?.runId) return;
+  const targetLang = b.dataset.lang;
+  if (targetLang === state.lang) return;
+  if (targetLang === "en") {
+    state.lang = "en";
+    state.markdown = state.markdownEn;
+    updateLangButtons();
+    renderReport(false);
+    return;
+  }
+  if (state.markdownAr) {
+    state.lang = "ar";
+    state.markdown = state.markdownAr;
+    updateLangButtons();
+    renderReport(false);
+    return;
+  }
+  const prevStatus = $("#status").textContent;
+  $("#status").textContent = "Translating report to Arabic…";
+  b.disabled = true;
+  try {
+    const res = await api(`/api/runs/${encodeURIComponent(state.runId)}/translate`, {
+      method: "POST",
+      body: JSON.stringify({ engine, model: selectedModel || undefined, effort: selectedEffort || undefined }),
+    });
+    state.markdownAr = res.markdown;
+    state.lang = "ar";
+    state.markdown = res.markdown;
+    updateLangButtons();
+    renderReport(false);
+    $("#status").textContent = prevStatus;
+  } catch (err) {
+    $("#status").textContent = prevStatus;
+    toast(err.message);
+  } finally {
+    b.disabled = false;
+  }
+});
+
+function renderDiffCard(diffInfo) {
+  state.diff = diffInfo;
+  const el = $("#diffCard");
+  if (!diffInfo?.diff) { el.hidden = true; el.innerHTML = ""; return; }
+  const d = diffInfo.diff;
+  const chips = [
+    ...(d.metrics || []).filter(m => m.delta != null && m.delta !== 0).slice(0, 6).map(m => {
+      const sign = m.delta > 0 ? "+" : "";
+      const cls = m.delta > 0 ? "up" : "down";
+      return `<span class="diff-chip">${esc(m.name)}: <b class="${cls}">${sign}${esc(String(m.delta))}</b> (${esc(String(m.after))})</span>`;
+    }),
+    ...(d.channels || []).slice(0, 4).map(c => `<span class="diff-chip">${esc(c.channel)}: ${esc(c.before)} → <b>${esc(c.after)}</b></span>`),
+    ...(d.content || []).slice(0, 3).map(c => `<span class="diff-chip">${esc(c.platform)}: +${c.added.length} new${c.removed ? `, ${c.removed} removed` : ""}</span>`),
+  ];
+  const pos = d.positioning ? `<div>Homepage pitch changed: "${esc(d.positioning.before || "—")}" → <b>"${esc(d.positioning.after || "—")}"</b></div>` : "";
+  el.innerHTML = `
+    <header>
+      <h3>Updated since previous scan (${esc(d.from.generatedAt.slice(0, 10))})</h3>
+      <span style="flex:1"></span>
+      <a class="btn small ghost" href="#/run/${encodeURIComponent(diffInfo.previousRunId)}">View previous</a>
+    </header>
+    <div class="diff-body">
+      ${chips.length ? `<div class="diff-grid">${chips.join("")}</div>` : "<span>No metric or channel changes detected vs previous scan.</span>"}
+      ${pos}
+    </div>`;
+  el.hidden = false;
+}
+
+function sanitizeReportHtml(markdown) {
+  const clean = DOMPurify.sanitize(marked.parse(markdown || "", { gfm: true }), {
+    ADD_ATTR: ["target"],
+    FORBID_TAGS: ["img", "picture", "source", "video", "audio", "iframe", "object", "embed", "svg", "math", "form", "input", "button", "style", "link", "meta"],
+    FORBID_ATTR: ["style", "srcset"],
+    ALLOWED_URI_REGEXP: /^(?:https?:|#)/i,
+  });
+  return clean;
+}
+
+function buildStyledHtml(bundle, markdown, meta = {}) {
+  const brand = bundle?.brand || "Marketing Report";
+  const domain = bundle?.target?.domain || bundle?.target?.input || "";
+  const dateStr = (bundle?.generatedAt || new Date().toISOString()).slice(0, 16).replace("T", " ");
+  const scorecard = (bundle?.scorecard || []).filter(c => c.status !== "unknown" || c.strength > 0).sort((a, z) => z.strength - a.strength);
+  const founders = (bundle?.identity?.founders || []).filter(f => f.confidence !== "low" || (bundle?.identity?.founders || []).length <= 2).slice(0, 6);
+  const evidence = bundle?.evidence || [];
+  const bodyHtml = sanitizeReportHtml(markdown).replace(/\[?(E\d+)\]?/g, (m, id) =>
+    evidence.some(e => e.id === id) ? `<a class="cite" href="#ev-${id}">${id}</a>` : m
+  );
+  const diffHtml = meta.diff?.diff ? (() => {
+    const d = meta.diff.diff;
+    const rows = (d.metrics || []).map(m => `<tr><td>${esc(m.name)}</td><td>${m.before ?? "—"}</td><td>${m.after ?? "—"}</td><td>${m.delta == null ? "—" : (m.delta > 0 ? "+" : "") + m.delta}</td></tr>`).join("");
+    return rows ? `<section class="box"><h2>Changes vs Previous Scan (${esc(d.from.generatedAt.slice(0, 10))})</h2><table><thead><tr><th>Metric</th><th>Before</th><th>After</th><th>Delta</th></tr></thead><tbody>${rows}</tbody></table></section>` : "";
+  })() : "";
+
+  const isAr = meta.lang === "ar";
+  return `<!doctype html>
+<html lang="${isAr ? "ar" : "en"}" dir="${isAr ? "rtl" : "ltr"}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(brand)} · Marketing Reverse Engineering Report</title>
+<style>
+:root { --bg: #f6f6f3; --card: #ffffff; --text: #171717; --muted: #666660; --border: #e2e2dc; --accent: #ff4f00; --soft: #fff1ea; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; padding: 28px 18px 64px; }
+.wrap { max-width: 920px; margin: 0 auto; }
+.topbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 14px; }
+.pbtn { border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 7px 14px; border-radius: 9px; font-weight: 600; font-size: 13px; cursor: pointer; }
+.pbtn.primary { background: var(--text); color: #fff; border-color: var(--text); }
+.hero { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 24px 28px; margin-bottom: 18px; }
+.hero-top { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; }
+.hero h1 { margin: 0; font-size: 28px; letter-spacing: -.6px; }
+.hero .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+.meta-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.pill { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); color: var(--muted); }
+.box { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 22px 26px; margin-bottom: 18px; break-inside: avoid; }
+.box h2 { margin: 0 0 12px; font-size: 17px; letter-spacing: -.3px; }
+.scores { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.sc { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.sc-top { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+.sc-st { font-size: 11px; color: var(--muted); font-weight: 500; }
+.bars { display: flex; gap: 4px; margin-top: 6px; }
+.bars i { flex: 1; height: 6px; border-radius: 3px; background: var(--border); }
+.bars i.on { background: var(--accent); }
+.founders { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.fd { padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
+.report { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 28px 32px; margin-bottom: 18px; }
+.report h1 { font-size: 26px; margin: 0 0 14px; }
+.report h2 { font-size: 20px; margin: 30px 0 10px; padding-top: 18px; border-top: 1px solid var(--border); }
+.report h3 { font-size: 16px; margin: 22px 0 8px; }
+.report table, .box table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 12px 0; }
+.report th, .report td, .box th, .box td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: start; vertical-align: top; }
+.report th, .box th { color: var(--muted); font-size: 11.5px; text-transform: uppercase; }
+.report blockquote { margin: 14px 0; padding: 4px 14px; border-inline-start: 3px solid var(--accent); color: var(--muted); }
+.report code { background: var(--bg); padding: 2px 5px; border-radius: 5px; font-size: 12.5px; }
+.report pre { background: var(--bg); padding: 12px; border-radius: 10px; overflow: auto; }
+.cite { display: inline-block; padding: 0 5px; margin: 0 1px; border-radius: 4px; background: var(--soft); color: var(--accent); font-size: 11px; font-weight: 700; text-decoration: none; }
+a { color: var(--accent); }
+@media print {
+  body { background: #fff; padding: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .topbar { display: none !important; }
+  .hero, .box, .report { border-color: #ddd; box-shadow: none; }
+  h2, h3 { break-after: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <button class="pbtn primary" onclick="window.print()">Print / Save as PDF</button>
+  </div>
+  <section class="hero">
+    <div class="hero-top">
+      <div>
+        <h1>${esc(brand)}</h1>
+        <div class="sub">${esc(domain)} · Generated ${esc(dateStr)}</div>
+      </div>
+    </div>
+    <div class="meta-pills">
+      <span class="pill">Engine: ${esc(meta.engine || "REM")}</span>
+      ${meta.model ? `<span class="pill">Model: ${esc(meta.model)}</span>` : ""}
+      <span class="pill">Evidence: ${evidence.length}</span>
+      <span class="pill">Unknowns: ${(bundle?.unknowns || []).length}</span>
+      <span class="pill">Credits: ${bundle?.credits?.scrapecreators ?? "0"}</span>
+    </div>
+  </section>
+  ${scorecard.length ? `<section class="box"><h2>Channel Scorecard</h2><div class="scores">${scorecard.map(c => `<div class="sc"><div class="sc-top"><span>${esc(LABELS[c.channel] || c.channel)}</span><span class="sc-st">${esc(c.status)}</span></div><div class="bars">${[1, 2, 3].map(i => `<i class="${i <= c.strength ? "on" : ""}"></i>`).join("")}</div></div>`).join("")}</div></section>` : ""}
+  ${founders.length ? `<section class="box"><h2>Founders</h2><div class="founders">${founders.map(f => `<div class="fd"><strong>${esc(f.name)}</strong><div style="color:#666">${esc(f.role || "")}</div></div>`).join("")}</div></section>` : ""}
+  ${diffHtml}
+  <article class="report">${bodyHtml}</article>
+  ${evidence.length ? `<section class="box"><h2>Evidence Index (${evidence.length})</h2><table><thead><tr><th>ID</th><th>Source</th><th>Finding</th></tr></thead><tbody>${evidence.map(e => `<tr id="ev-${esc(e.id)}"><td><b>${esc(e.id)}</b></td><td>${esc(e.source)}</td><td>${esc(e.title)}${e.url ? ` · <a href="${esc(safeUrl(e.url))}" target="_blank" rel="noreferrer">source ↗</a>` : ""}</td></tr>`).join("")}</tbody></table></section>` : ""}
+</div>
+</body>
+</html>`;
+}
+
+function downloadFile(filename, content, mime) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([content], { type: mime }));
+  a.download = filename;
+  a.click();
+}
+
+function printStyledHtml(html) {
+  const w = window.open("", "_blank");
+  if (!w) {
+    toast("Allow popups or save HTML and press Ctrl+P to save PDF");
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  w.focus();
+  setTimeout(() => { try { w.print(); } catch {} }, 350);
 }
 
 function appendLog(msg, err) {
@@ -867,10 +1213,19 @@ function appendLog(msg, err) {
   el.scrollTop = el.scrollHeight;
 }
 
+function showError(msg, retryId) {
+  const el = $("#error");
+  el.hidden = false;
+  el.innerHTML = `<div class="error-row"><span>${esc(msg || "Run failed")}</span>${retryId ? `<button class="btn small" id="retryBtn">Retry from where it stopped</button>` : ""}</div>`;
+  const rb = $("#retryBtn");
+  if (rb && retryId) rb.onclick = () => { rb.disabled = true; void retryRun(retryId); };
+}
+
 function openJob(jobId, fallbackRunId) {
   resetRun("Collecting…");
   let received = 0;
   state.jobId = jobId;
+  state.runId = fallbackRunId || null;
   state.engine = engine;
   $("#cancelBtn").hidden = false;
   if (es) es.close();
@@ -894,16 +1249,20 @@ function openJob(jobId, fallbackRunId) {
       renderBundle(e.bundle);
       history.replaceState(null, "", `#/run/${encodeURIComponent(e.runId)}?job=${jobId}`);
       $("#status").textContent = `${e.bundle.evidence.length} evidence items collected`;
+    } else if (e.type === "diff") {
+      renderDiffCard(e);
     } else if (e.type === "delta") {
       state.markdown = e.replace ? e.text : state.markdown + e.text;
       renderReport(true);
     } else if (e.type === "report") {
       state.engine = e.engine;
+      state.model = e.model;
       finishReport(e.markdown);
       showValidation(e.validation);
       $("#status").textContent = e.engine === "none" ? "Evidence report" : `Written by ${engineLabel(e.engine)}${e.model ? ` · ${e.model}` : ""}`;
     } else if (e.type === "error") {
-      $("#error").hidden = false; $("#error").textContent = e.message;
+      if (e.runId) state.runId = e.runId;
+      showError(e.message, state.runId);
       $("#skeleton").hidden = true;
       Object.entries(state.stages).forEach(([k, s]) => { if (s.state === "start") s.state = "error"; });
       renderStages();
@@ -927,37 +1286,187 @@ async function openRun(runId) {
   STAGES.forEach(([k]) => (state.stages[k] = { state: "done" }));
   try {
     const data = await api(`/api/runs/${encodeURIComponent(runId)}`);
+    if (data.status === "running" && data.activeJobId) {
+      history.replaceState(null, "", `#/run/${encodeURIComponent(runId)}?job=${data.activeJobId}`);
+      return openJob(data.activeJobId, runId);
+    }
     state.runId = runId;
-    state.engine = data.report?.engine || "none";
+    state.engine = data.report?.engine || data.lastEngine || "none";
+    state.model = data.report?.model || data.lastModel || null;
+    if (data.status === "failed") {
+      state.stages[data.failedStage === "write" ? "write" : "paid"] = { state: "error" };
+    }
     renderStages();
     renderBundle(data.bundle);
+    renderDiffCard(data.diff);
+    if (data.status === "failed") {
+      showError(`${data.failedStage === "write" ? "Failed while writing report" : "Failed while collecting"}: ${data.errorMessage || "Unknown error"}`, runId);
+    }
     if (data.report) {
-      finishReport(data.report.markdown);
+      finishReport(data.report.markdown, data.report.markdownAr);
       showValidation(data.validation);
       $("#status").textContent = `Written by ${engineLabel(data.report.engine)}${data.report.model ? ` · ${data.report.model}` : ""}`;
     } else {
-      $("#skeleton").hidden = true;
+      finishReport(data.evidenceMarkdown || "");
       if ((data.bundle.content || []).length) setTab("content");
-      $("#status").innerHTML = `Evidence only. <button class="btn small" id="writeNow">Write the playbook with ${esc(engineLabel(engine))}</button>`;
-      $("#writeNow").onclick = () => rerun(data.bundle.target.input);
+      $("#status").innerHTML = data.status === "failed"
+        ? `Saved checkpoint (${data.bundle.evidence.length} evidence items).`
+        : `Evidence only. <button class="btn small" id="writeNow">Write the playbook with ${esc(engineLabel(engine))}</button>`;
+      if ($("#writeNow")) $("#writeNow").onclick = () => retryRun(runId);
     }
   } catch (err) {
-    $("#skeleton").hidden = true; $("#error").hidden = false; $("#error").textContent = err.message;
+    $("#skeleton").hidden = true; showError(err.message);
   }
 }
 
 async function rerun(url) {
-  const { jobId } = await api("/api/runs", { method: "POST", body: JSON.stringify({ url, engine }) });
-  location.hash = `#/job/${jobId}`;
+  const { jobId, runId } = await api("/api/runs", { method: "POST", body: JSON.stringify({ url, engine, model: selectedModel || undefined, effort: selectedEffort || undefined }) });
+  location.hash = runId ? `#/run/${encodeURIComponent(runId)}?job=${jobId}` : `#/job/${jobId}`;
 }
 
+async function retryRun(id) {
+  try {
+    const { jobId, runId } = await api(`/api/runs/${encodeURIComponent(id)}/retry`, {
+      method: "POST",
+      body: JSON.stringify({ engine, model: selectedModel || undefined, effort: selectedEffort || undefined }),
+    });
+    const targetHash = `#/run/${encodeURIComponent(runId || id)}?job=${jobId}`;
+    if (location.hash === targetHash) openJob(jobId, runId || id);
+    else location.hash = targetHash;
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+$("#refreshBtn").addEventListener("click", () => {
+  const target = state?.bundle?.target?.input || state?.bundle?.target?.domain || state?.bundle?.brand;
+  if (target) void rerun(target);
+});
 $("#cancelBtn").addEventListener("click", async () => { if (state.jobId) await api(`/api/jobs/${state.jobId}/cancel`, { method: "POST" }).catch(() => {}); toast("Cancelling…"); });
 $("#copyBtn").addEventListener("click", async () => { await navigator.clipboard.writeText(state.markdown); toast("Copied"); });
-$("#dlBtn").addEventListener("click", () => {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([state.markdown], { type: "text/markdown" }));
-  a.download = `${state.runId || "report"}.md`;
-  a.click();
+$("#dlBtn").addEventListener("click", () => downloadFile(`${state.runId || "report"}.md`, state.markdown, "text/markdown"));
+$("#dlHtmlBtn").addEventListener("click", () => {
+  const html = buildStyledHtml(state.bundle, state.markdown, { engine: engineLabel(state.engine), model: state.model, diff: state.diff, lang: state.lang });
+  downloadFile(`${state.runId || "report"}${state.lang === "ar" ? "-ar" : ""}.html`, html, "text/html");
+});
+$("#viewHtmlBtn").addEventListener("click", () => {
+  const html = buildStyledHtml(state.bundle, state.markdown, { engine: engineLabel(state.engine), model: state.model, diff: state.diff, lang: state.lang });
+  window.open(URL.createObjectURL(new Blob([html], { type: "text/html" })), "_blank");
+});
+$("#dlPdfBtn").addEventListener("click", () => {
+  const html = buildStyledHtml(state.bundle, state.markdown, { engine: engineLabel(state.engine), model: state.model, diff: state.diff, lang: state.lang });
+  printStyledHtml(html);
+});
+
+// ---- History view ------------------------------------------------------------
+let historyItems = [];
+let historyFilter = "all";
+
+function renderHistoryList() {
+  const q = ($("#historySearch").value || "").trim().toLowerCase();
+  const runningCount = historyItems.filter(r => r.status === "running").length;
+  const failedCount = historyItems.filter(r => r.status === "failed").length;
+  $("#historyCount").textContent = String(historyItems.length);
+  $("#hCountAll").textContent = String(historyItems.length);
+  $("#hCountRunning").textContent = String(runningCount);
+  $("#hCountFailed").textContent = String(failedCount);
+  document.querySelectorAll("[data-hfilter]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.hfilter === historyFilter)));
+
+  let list = historyItems;
+  if (historyFilter === "running") list = list.filter(r => r.status === "running");
+  else if (historyFilter === "failed") list = list.filter(r => r.status === "failed");
+  if (q) list = list.filter(r => (r.brand || "").toLowerCase().includes(q) || (r.domain || "").toLowerCase().includes(q));
+
+  if (!list.length) {
+    $("#historyList").innerHTML = `<div class="empty">${historyItems.length ? "No matching scans for this filter." : "No saved scans yet."}</div>`;
+    return;
+  }
+  $("#historyList").innerHTML = list.map(r => {
+    const openHref = r.status === "running" && r.activeJobId
+      ? `#/run/${encodeURIComponent(r.id)}?job=${encodeURIComponent(r.activeJobId)}`
+      : `#/run/${encodeURIComponent(r.id)}`;
+    const statusBadge = r.status === "running"
+      ? '<span class="tag running">Running…</span>'
+      : r.status === "failed"
+        ? `<span class="tag failed" title="${esc(r.errorMessage || "")}">Failed (${esc(r.failedStage || "error")})</span>`
+        : r.hasReport ? '<span class="tag">report</span>' : '<span class="tag">evidence</span>';
+    return `
+    <div class="hrow" data-run="${esc(r.id)}">
+      <a class="hrow-main" href="${openHref}">
+        <img class="favicon" src="${esc(safeUrl(r.logo || favicon(r.domain)))}" data-fallback="${esc(favicon(r.domain))}" onerror="if(this.src!==this.dataset.fallback){this.src=this.dataset.fallback}" referrerpolicy="no-referrer" alt="">
+        <div>
+          <div><strong>${esc(r.brand)}</strong> <span style="color:var(--faint)">${esc(r.domain || "")}</span></div>
+          <div class="hrow-meta">
+            <span>${esc(r.at.slice(0, 16).replace("T", " "))} (${ago(r.at)})</span>
+            <span>· ${r.evidence} evidence</span>
+            ${statusBadge}
+          </div>
+          ${r.status === "failed" && r.errorMessage ? `<div style="font-size:12px;color:var(--err);margin-top:3px">${esc(r.errorMessage.slice(0, 140))}</div>` : ""}
+        </div>
+      </a>
+      <div class="hrow-actions">
+        ${r.status === "running" && r.activeJobId
+          ? `<a class="btn small" href="${openHref}">Watch live</a>`
+          : r.status === "failed"
+            ? `<button class="btn small" data-hact="retry">Retry</button><a class="btn small ghost" href="${openHref}">Open</a>`
+            : `<a class="btn small" href="${openHref}">Open</a>`}
+        <button class="btn small ghost" data-hact="refresh" data-target="${esc(r.target || r.domain || r.brand)}">Refresh</button>
+        <button class="btn small ghost" data-hact="html">HTML</button>
+        <button class="btn small ghost" data-hact="pdf">PDF</button>
+        <button class="btn small ghost" data-hact="md">MD</button>
+        <button class="btn small ghost" data-hact="delete" title="Delete scan">✕</button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+async function openHistory() {
+  document.title = "History · REM";
+  $("#historyList").innerHTML = '<div class="empty">Loading saved scans…</div>';
+  historyItems = await api("/api/runs?limit=500").catch(() => []);
+  renderHistoryList();
+}
+
+$("#historyTabs").addEventListener("click", e => {
+  const b = e.target.closest("[data-hfilter]");
+  if (!b) return;
+  historyFilter = b.dataset.hfilter;
+  renderHistoryList();
+});
+$("#historySearch").addEventListener("input", renderHistoryList);
+$("#historyList").addEventListener("click", async e => {
+  const btn = e.target.closest("[data-hact]");
+  if (!btn) return;
+  const row = btn.closest("[data-run]");
+  const id = row?.dataset.run;
+  const act = btn.dataset.hact;
+  if (!id) return;
+  if (act === "retry") {
+    btn.disabled = true;
+    await retryRun(id);
+    return;
+  }
+  if (act === "refresh") {
+    const target = btn.dataset.target;
+    if (target) void rerun(target);
+    return;
+  }
+  if (act === "delete") {
+    await api(`/api/runs/${encodeURIComponent(id)}`, { method: "DELETE" });
+    historyItems = historyItems.filter(r => r.id !== id);
+    renderHistoryList();
+    toast("Scan deleted");
+    return;
+  }
+  const data = await api(`/api/runs/${encodeURIComponent(id)}`);
+  const md = data.report?.markdown || data.evidenceMarkdown || "";
+  if (act === "md") {
+    downloadFile(`${id}.md`, md, "text/markdown");
+    return;
+  }
+  const html = buildStyledHtml(data.bundle, md, { engine: engineLabel(data.report?.engine || "none"), model: data.report?.model, diff: data.diff });
+  if (act === "html") downloadFile(`${id}.html`, html, "text/html");
+  else if (act === "pdf") printStyledHtml(html);
 });
 
 // ---- Key dialog -------------------------------------------------------------
@@ -974,12 +1483,17 @@ $("#keyDialog").addEventListener("close", async () => {
 // ---- Router -------------------------------------------------------------------
 function route() {
   const h = location.hash || "#/";
+  const isHistory = h === "#/history";
   const job = h.match(/^#\/job\/([a-z0-9-]+)/);
   const run = h.match(/^#\/run\/([^?]+)(?:\?job=([a-z0-9-]+))?/);
-  $("#home").hidden = !!(job || run);
+  $("#home").hidden = !!(job || run || isHistory);
+  $("#historyView").hidden = !isHistory;
   $("#runView").hidden = !(job || run);
+  $("#historyBtn").classList.toggle("active", isHistory);
+  if (job || run || isHistory) setRecentOpen(false, true);
   closeDrawer();
-  if (job) openJob(job[1]);
+  if (isHistory) { if (es) es.close(); openHistory(); }
+  else if (job) openJob(job[1]);
   else if (run && run[2] && state?.jobId === run[2]) { /* live job already attached */ }
   else if (run && run[2]) openJob(run[2], decodeURIComponent(run[1]));
   else if (run) openRun(decodeURIComponent(run[1]));

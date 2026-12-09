@@ -6,11 +6,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readConfig, writeConfig } from "../config.js";
-import { detectEngines, writeReport, type EngineId } from "../engines.js";
-import { AREAS, reverseEngineer, VERSION, type Area, type EvidenceBundle } from "../index.js";
+import { detectEngines, translateReport, writeReport, type EngineId } from "../engines.js";
+import { AREAS, parseTarget, reverseEngineer, VERSION, type Area, type EvidenceBundle } from "../index.js";
+import { loadHarness } from "../harness.js";
 import { renderMarkdown } from "../report/markdown.js";
+import { diffRuns, renderDiff } from "../report/diff.js";
 import { validateReport } from "../report/validate.js";
-import { listRuns, loadReport, loadRun, saveReport, saveRun } from "../runs.js";
+import { deleteRun, listRuns, loadReport, loadRun, loadRunMeta, markRunDone, markRunFailed, runId as makeRunId, runsForDomain, saveReport, saveReportAr, saveRun } from "../runs.js";
 import { LOGIN_PAGE } from "./login.js";
 import { PAGE } from "./page.js";
 
@@ -26,6 +28,7 @@ interface Job {
 }
 
 const jobs = new Map<string, Job>();
+const activeJobsByRunId = new Map<string, string>();
 
 function emit(job: Job, e: Event): void {
   job.events.push(e);
@@ -55,46 +58,148 @@ function bundleView(b: EvidenceBundle) {
   };
 }
 
-async function startJob(body: { url: string; engine: EngineId; model?: string; effort?: string; only?: Area[]; handles?: Record<string, string> }): Promise<Job> {
-  const job: Job = { id: randomUUID().slice(0, 8), events: [], listeners: new Set(), done: false, abort: new AbortController() };
-  jobs.set(job.id, job);
-  void (async () => {
-    try {
-      emit(job, { type: "stage", stage: "collect", state: "start" });
-      const bundle = await reverseEngineer(body.url, {
-        only: body.only?.filter(a => AREAS.includes(a)),
-        handles: body.handles,
-        log: msg => emit(job, { type: "log", msg }),
-        onStage: (stage, state, detail) => emit(job, { type: "stage", stage, state, detail }),
-      });
-      const { id } = await saveRun(bundle);
-      job.runId = id;
-      emit(job, { type: "stage", stage: "collect", state: "done" });
-      emit(job, { type: "bundle", runId: id, bundle: bundleView(bundle) });
+function initialBundle(input: string, handles?: Record<string, string>): EvidenceBundle {
+  const target = parseTarget(input);
+  const harness = loadHarness();
+  return {
+    tool: { name: "reverse-engineer-marketing", version: VERSION },
+    harness: { version: harness.version, sha: harness.sha },
+    target,
+    generatedAt: new Date().toISOString(),
+    brand: target.brand ?? target.domain ?? input,
+    discovered: { socials: { ...handles }, people: [], appStoreIds: [], playIds: [], logos: [], founderHints: [] },
+    scorecard: [],
+    evidence: [],
+    unknowns: [],
+    sources: [],
+    credits: { scrapecreators: null },
+    content: [],
+    identity: { logos: [], founders: [] },
+  };
+}
 
-      if (body.engine === "none") {
+function canSkipCollect(bundle: EvidenceBundle, failedStage?: string): boolean {
+  if (failedStage === "write" && bundle.evidence.length > 0) return true;
+  if (!bundle.sources?.length || bundle.evidence.length === 0) return false;
+  const hasWebsiteOrApp = bundle.sources.some(s => (s.source === "website" || s.source === "appstore") && s.status === "ok");
+  const hasErrors = bundle.sources.some(s => s.status === "error");
+  return hasWebsiteOrApp && !hasErrors;
+}
+
+function runPipeline(
+  job: Job,
+  id: string,
+  opts: {
+    url: string;
+    engine: EngineId;
+    model?: string;
+    effort?: string;
+    only?: Area[];
+    handles?: Record<string, string>;
+    resumeFrom?: EvidenceBundle;
+    failedStage?: string;
+  },
+): void {
+  activeJobsByRunId.set(id, job.id);
+  job.runId = id;
+  void (async () => {
+    let writeStarted = false;
+    try {
+      let bundle: EvidenceBundle;
+      if (opts.resumeFrom && canSkipCollect(opts.resumeFrom, opts.failedStage)) {
+        bundle = opts.resumeFrom;
+        emit(job, { type: "stage", stage: "collect", state: "done" });
+        for (const st of ["website", ...AREAS]) emit(job, { type: "stage", stage: st, state: "done" });
+        await saveRun(bundle, { id, status: "running", engine: opts.engine, model: opts.model, effort: opts.effort });
+      } else {
+        emit(job, { type: "stage", stage: "collect", state: "start" });
+        bundle = await reverseEngineer(opts.url, {
+          only: opts.only?.filter(a => AREAS.includes(a)),
+          handles: opts.handles,
+          resumeFrom: opts.resumeFrom,
+          signal: job.abort.signal,
+          log: msg => emit(job, { type: "log", msg }),
+          onStage: (stage, state, detail) => emit(job, { type: "stage", stage, state, detail }),
+          onCheckpoint: async partial => {
+            await saveRun(partial, { id, status: "running", engine: opts.engine, model: opts.model, effort: opts.effort });
+          },
+        });
+        await saveRun(bundle, { id, status: "running", engine: opts.engine, model: opts.model, effort: opts.effort });
+        emit(job, { type: "stage", stage: "collect", state: "done" });
+      }
+
+      emit(job, { type: "bundle", runId: id, bundle: bundleView(bundle) });
+      const prior = bundle.target.domain
+        ? (await runsForDomain(bundle.target.domain)).find(r => r.id !== id && r.status === "done")
+        : undefined;
+      if (prior) {
+        try {
+          const prevBundle = await loadRun(prior.id);
+          const diff = diffRuns(prevBundle, bundle);
+          emit(job, { type: "diff", previousRunId: prior.id, diff, markdown: renderDiff(diff) });
+        } catch {
+          // ignore if previous run unreadable
+        }
+      }
+
+      if (opts.engine === "none") {
+        await markRunDone(id, { engine: "none" });
         emit(job, { type: "report", markdown: renderMarkdown(bundle), engine: "none" });
       } else {
+        writeStarted = true;
         emit(job, { type: "stage", stage: "write", state: "start" });
-        const res = await writeReport(body.engine, bundle, {
-          model: body.model || undefined,
-          effort: body.effort || undefined,
+        const res = await writeReport(opts.engine, bundle, {
+          model: opts.model || undefined,
+          effort: opts.effort || undefined,
           signal: job.abort.signal,
-          onText: delta => emit(job, { type: "delta", text: delta, replace: body.engine === "codex" }),
+          onText: delta => emit(job, { type: "delta", text: delta, replace: opts.engine === "codex" }),
           onStatus: msg => emit(job, { type: "status", msg }),
         });
         const validation = validateReport(res.markdown, bundle);
-        await saveReport(id, res.markdown, { engine: body.engine, model: res.model });
+        await saveReport(id, res.markdown, { engine: opts.engine, model: res.model, effort: opts.effort });
         emit(job, { type: "stage", stage: "write", state: "done" });
-        emit(job, { type: "report", markdown: res.markdown, engine: body.engine, model: res.model, validation });
+        emit(job, { type: "report", markdown: res.markdown, engine: opts.engine, model: res.model, validation });
       }
     } catch (err) {
-      emit(job, { type: "error", message: err instanceof Error ? err.message : String(err) });
+      const message = err instanceof Error ? err.message : String(err);
+      const stage = writeStarted ? "write" : "collect";
+      await markRunFailed(id, stage, message, { engine: opts.engine, model: opts.model, effort: opts.effort }).catch(() => {});
+      emit(job, { type: "error", message, runId: id, stage });
     } finally {
+      if (activeJobsByRunId.get(id) === job.id) activeJobsByRunId.delete(id);
       emit(job, { type: "done" });
       setTimeout(() => jobs.delete(job.id), 30 * 60_000);
     }
   })();
+}
+
+async function startJob(body: { url: string; engine: EngineId; model?: string; effort?: string; only?: Area[]; handles?: Record<string, string> }): Promise<Job> {
+  const job: Job = { id: randomUUID().slice(0, 8), events: [], listeners: new Set(), done: false, abort: new AbortController() };
+  jobs.set(job.id, job);
+  const seed = initialBundle(body.url, body.handles);
+  const { id } = await saveRun(seed, { id: makeRunId(seed), status: "running", engine: body.engine, model: body.model, effort: body.effort });
+  runPipeline(job, id, body);
+  return job;
+}
+
+async function startRetryJob(runId: string, body: { engine?: EngineId; model?: string; effort?: string }): Promise<Job> {
+  const bundle = await loadRun(runId);
+  const meta = await loadRunMeta(runId);
+  const engine = (body.engine || meta.lastEngine || "anthropic-api") as EngineId;
+  const model = body.model ?? meta.lastModel;
+  const effort = body.effort ?? meta.lastEffort;
+  const job: Job = { id: randomUUID().slice(0, 8), events: [], listeners: new Set(), done: false, abort: new AbortController() };
+  jobs.set(job.id, job);
+  await saveRun(bundle, { id: runId, status: "running", engine, model, effort });
+  runPipeline(job, runId, {
+    url: bundle.target.input,
+    engine,
+    model,
+    effort,
+    handles: bundle.discovered?.socials,
+    resumeFrom: bundle,
+    failedStage: meta.failedStage,
+  });
   return job;
 }
 
@@ -334,13 +439,38 @@ export function startWeb(port: number): Promise<string> {
         if (Object.keys(patch).length) writeConfig(patch);
         return json(res, 200, { ok: true });
       }
-      if (req.method === "GET" && path === "/api/runs") return json(res, 200, await listRuns());
+      if (req.method === "GET" && path === "/api/runs") {
+        const limit = Math.min(500, Math.max(1, Number(url.searchParams.get("limit") || 100) || 100));
+        const list = await listRuns(limit);
+        return json(res, 200, list.map(r => ({ ...r, ...(activeJobsByRunId.has(r.id) ? { activeJobId: activeJobsByRunId.get(r.id) } : {}) })));
+      }
       if (req.method === "POST" && path === "/api/runs") {
         const body = await readBody(req);
         if (typeof body.url !== "string" || !body.url.trim()) return json(res, 400, { error: "url is required" });
         if (!["claude-code", "codex", "anthropic-api", "none"].includes(body.engine)) return json(res, 400, { error: "bad engine" });
         const job = await startJob(body);
-        return json(res, 200, { jobId: job.id });
+        return json(res, 200, { jobId: job.id, runId: job.runId });
+      }
+      const retry = path.match(/^\/api\/runs\/([A-Za-z0-9._-]+)\/retry$/);
+      if (req.method === "POST" && retry) {
+        const body = await readBody(req);
+        if (body.engine && !["claude-code", "codex", "anthropic-api", "none"].includes(body.engine)) return json(res, 400, { error: "bad engine" });
+        const existingJobId = activeJobsByRunId.get(retry[1]!);
+        if (existingJobId) return json(res, 200, { jobId: existingJobId, runId: retry[1] });
+        const job = await startRetryJob(retry[1]!, body);
+        return json(res, 200, { jobId: job.id, runId: job.runId });
+      }
+      const tr = path.match(/^\/api\/runs\/([A-Za-z0-9._-]+)\/translate$/);
+      if (req.method === "POST" && tr) {
+        const id = tr[1]!;
+        const body = await readBody(req);
+        const report = await loadReport(id);
+        if (report?.markdownAr) return json(res, 200, { markdown: report.markdownAr, cached: true });
+        const bundle = await loadRun(id);
+        const sourceMd = report?.markdown || renderMarkdown(bundle);
+        const resTr = await translateReport(body.engine, sourceMd, { model: body.model, effort: body.effort });
+        await saveReportAr(id, resTr.markdown);
+        return json(res, 200, { markdown: resTr.markdown, engine: resTr.engine, cached: false });
       }
       const ev = path.match(/^\/api\/jobs\/([a-z0-9-]+)\/events$/);
       if (req.method === "GET" && ev) {
@@ -360,9 +490,53 @@ export function startWeb(port: number): Promise<string> {
       }
       const run = path.match(/^\/api\/runs\/([A-Za-z0-9._-]+)$/);
       if (req.method === "GET" && run) {
-        const bundle = await loadRun(run[1]!);
-        const report = await loadReport(run[1]!);
-        return json(res, 200, { runId: run[1], bundle: bundleView(bundle), report, validation: report ? validateReport(report.markdown, bundle) : null });
+        const id = run[1]!;
+        const bundle = await loadRun(id);
+        const report = await loadReport(id);
+        const meta = await loadRunMeta(id);
+        const activeJobId = activeJobsByRunId.get(id);
+        let diffInfo: { previousRunId: string; diff: ReturnType<typeof diffRuns>; markdown: string } | null = null;
+        if (bundle.target.domain) {
+          const sameDomain = (await runsForDomain(bundle.target.domain)).filter(r => r.status === "done");
+          const idx = sameDomain.findIndex(r => r.id === id);
+          const prev = idx >= 0 ? sameDomain[idx + 1] : sameDomain.find(r => r.id !== id);
+          if (prev) {
+            try {
+              const prevBundle = await loadRun(prev.id);
+              const diff = diffRuns(prevBundle, bundle);
+              diffInfo = { previousRunId: prev.id, diff, markdown: renderDiff(diff) };
+            } catch {
+              // ignore unreadable prior
+            }
+          }
+        }
+        let evidenceMarkdown: string | undefined;
+        if (!report) {
+          try {
+            evidenceMarkdown = renderMarkdown(bundle);
+          } catch {
+            evidenceMarkdown = undefined;
+          }
+        }
+        return json(res, 200, {
+          runId: id,
+          status: meta.status,
+          failedStage: meta.failedStage,
+          errorMessage: meta.errorMessage,
+          lastEngine: meta.lastEngine,
+          lastModel: meta.lastModel,
+          lastEffort: meta.lastEffort,
+          ...(activeJobId ? { activeJobId } : {}),
+          bundle: bundleView(bundle),
+          report,
+          ...(evidenceMarkdown ? { evidenceMarkdown } : {}),
+          validation: report ? validateReport(report.markdown, bundle) : null,
+          diff: diffInfo,
+        });
+      }
+      if (req.method === "DELETE" && run) {
+        const removed = await deleteRun(run[1]!);
+        return json(res, removed ? 200 : 404, { ok: removed });
       }
       json(res, 404, { error: "not found" });
     } catch (err) {

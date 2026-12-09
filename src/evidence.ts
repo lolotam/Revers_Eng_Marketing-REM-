@@ -116,6 +116,16 @@ export class EvidenceStore {
     if (!this.unknowns.some(x => x.channel === u.channel && x.reason === u.reason)) this.unknowns.push(u);
   }
 
+  hydrate(prev: { evidence?: Evidence[]; unknowns?: Unknown[]; sources?: SourceRun[] }): void {
+    for (const item of prev.evidence ?? []) {
+      this.items.push(item);
+      const m = /^E(\d+)$/.exec(item.id);
+      if (m?.[1]) this.seq = Math.max(this.seq, Number(m[1]));
+    }
+    for (const u of prev.unknowns ?? []) this.unknown(u);
+    for (const r of prev.sources ?? []) this.runs.push(r);
+  }
+
   bySource(source: SourceName): Evidence[] {
     return this.items.filter(e => e.source === source);
   }

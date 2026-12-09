@@ -166,9 +166,11 @@ export async function detectEngines(): Promise<EngineInfo[]> {
   const [claude, codex, anthropicModels] = await Promise.all([version("claude"), version("codex"), fetchAnthropicModels()]);
   const codexModels = readCodexModels();
   const api = Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  const oauthToken = process.env.CLAUDE_CODE_OAUTH_TOKEN?.trim() ?? "";
+  const validOauthToken = Boolean(oauthToken) && /^[\x21-\x7E]+$/.test(oauthToken) && oauthToken.length >= 20;
   const claudeAuthed =
     process.platform === "win32" ||
-    Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN) ||
+    validOauthToken ||
     existsSync(join(claudeHome(), ".credentials.json"));
   const codexAuthed = existsSync(join(codexHome(), "auth.json"));
 
@@ -188,7 +190,9 @@ export async function detectEngines(): Promise<EngineInfo[]> {
         ? "not installed (npm i -g @anthropic-ai/claude-code)"
         : claudeAuthed
           ? `${claude} · uses your Claude subscription`
-          : `${claude} · set CLAUDE_CODE_OAUTH_TOKEN or run claude login`,
+          : oauthToken
+            ? `${claude} · invalid CLAUDE_CODE_OAUTH_TOKEN (run claude setup-token)`
+            : `${claude} · set CLAUDE_CODE_OAUTH_TOKEN or run claude login`,
       models: withCustomModel(anthropicModels, claudeDefaultModel),
       efforts: ANTHROPIC_EFFORTS,
       defaultModel: claudeDefaultModel,
@@ -248,13 +252,55 @@ export async function writeReport(engine: EngineId, bundle: EvidenceBundle, opts
   // Model and effort names become CLI arguments: never let them look like flags.
   if (opts.model && !VALID_ID.test(opts.model)) throw new Error("Invalid model name");
   if (opts.effort && !VALID_ID.test(opts.effort)) throw new Error("Invalid effort level");
-  if (engine === "claude-code") return claudeCode(bundle, opts);
-  if (engine === "codex") return codex(bundle, opts);
+  if (engine === "claude-code") return runClaudePrompt(systemPrompt(loadHarness()), userPrompt(bundle), opts);
+  if (engine === "codex") return runCodexPrompt(systemPrompt(loadHarness()), userPrompt(bundle), opts);
   if (engine === "anthropic-api") {
     const res = await synthesize(bundle, { model: opts.model, effort: opts.effort, onText: opts.onText });
     return { markdown: res.markdown, model: res.model };
   }
   throw new Error(`Engine ${engine} does not write reports`);
+}
+
+const TRANSLATE_SYSTEM =
+  "You are a precise marketing translator. Translate the given Markdown report into natural, professional Arabic. Preserve ALL Markdown structure (headings, tables, lists, blockquotes, links), keep brand names, product names, URLs, code spans, and EVERY evidence citation like [E1], [E12] completely unchanged. Reply with ONLY the translated Arabic Markdown.";
+
+export async function translateReport(
+  preferredEngine: EngineId | undefined,
+  markdown: string,
+  opts: { model?: string; effort?: string } = {},
+): Promise<{ markdown: string; engine: EngineId }> {
+  if (opts.model && !VALID_ID.test(opts.model)) throw new Error("Invalid model name");
+  if (opts.effort && !VALID_ID.test(opts.effort)) throw new Error("Invalid effort level");
+  const engines = await detectEngines();
+  const pick =
+    (preferredEngine && preferredEngine !== "none" && engines.find(e => e.id === preferredEngine && e.available)) ||
+    engines.find(e => e.id !== "none" && e.available);
+  if (!pick) throw new Error("No AI engine available to translate the report. Enable Anthropic API, Claude Code, or Codex.");
+
+  const prompt = `Translate this report into Arabic:\n\n${markdown}`;
+  if (pick.id === "claude-code") {
+    const res = await runClaudePrompt(TRANSLATE_SYSTEM, prompt, { model: opts.model, effort: opts.effort });
+    return { markdown: res.markdown, engine: "claude-code" };
+  }
+  if (pick.id === "codex") {
+    const res = await runCodexPrompt(TRANSLATE_SYSTEM, prompt, { model: opts.model, effort: opts.effort });
+    return { markdown: res.markdown, engine: "codex" };
+  }
+  const client = new Anthropic();
+  const model = opts.model ?? process.env.REM_ANTHROPIC_MODEL ?? process.env.REM_MODEL ?? DEFAULT_MODEL;
+  const stream = client.messages.stream({
+    model,
+    max_tokens: 16_000,
+    system: TRANSLATE_SYSTEM,
+    messages: [{ role: "user", content: prompt }],
+  });
+  const msg = await stream.finalMessage();
+  const translated = msg.content
+    .flatMap(b => (b.type === "text" ? [b.text] : []))
+    .join("")
+    .trim();
+  if (!translated) throw new Error("Empty Arabic translation");
+  return { markdown: translated, engine: "anthropic-api" };
 }
 
 /** A scratch cwd so the CLIs don't pick up a project's CLAUDE.md / AGENTS.md. */
@@ -270,7 +316,7 @@ function envWithout(...keys: string[]): NodeJS.ProcessEnv {
   return env;
 }
 
-function claudeCode(bundle: EvidenceBundle, opts: WriteOptions): Promise<{ markdown: string; model?: string }> {
+function runClaudePrompt(system: string, prompt: string, opts: WriteOptions = {}): Promise<{ markdown: string; model?: string }> {
   const args = [
     "-p",
     "--output-format", "stream-json",
@@ -280,7 +326,7 @@ function claudeCode(bundle: EvidenceBundle, opts: WriteOptions): Promise<{ markd
     "--no-session-persistence",
     "--strict-mcp-config",
     "--setting-sources", "project",
-    "--system-prompt", systemPrompt(loadHarness()),
+    "--system-prompt", system,
   ];
   const model = opts.model ?? process.env.REM_CLAUDE_MODEL ?? process.env.REM_MODEL;
   const effort = opts.effort ?? process.env.REM_CLAUDE_EFFORT ?? process.env.REM_EFFORT;
@@ -320,11 +366,11 @@ function claudeCode(bundle: EvidenceBundle, opts: WriteOptions): Promise<{ markd
       else if (!markdown) reject(new Error(`Claude Code exited ${code} with no output${stderr ? `: ${stderr.trim().slice(-400)}` : ""}`));
       else resolve({ markdown, model });
     });
-    p.stdin.end(userPrompt(bundle));
+    p.stdin.end(prompt);
   });
 }
 
-function codex(bundle: EvidenceBundle, opts: WriteOptions): Promise<{ markdown: string; model?: string }> {
+function runCodexPrompt(system: string, user: string, opts: WriteOptions = {}): Promise<{ markdown: string; model?: string }> {
   const args = ["exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--json"];
   const model = opts.model ?? process.env.REM_CODEX_MODEL;
   const effort = opts.effort ?? process.env.REM_CODEX_EFFORT;
@@ -333,10 +379,10 @@ function codex(bundle: EvidenceBundle, opts: WriteOptions): Promise<{ markdown: 
   args.push("-");
   const prompt = [
     "<instructions>",
-    systemPrompt(loadHarness()),
+    system,
     "</instructions>",
     "",
-    userPrompt(bundle),
+    user,
     "",
     "Do not run shell commands or read files: everything you need is above. Reply with only the Markdown report.",
   ].join("\n");
