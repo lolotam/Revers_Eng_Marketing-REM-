@@ -180,6 +180,7 @@ function runPipeline(
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const stage = writeStarted ? "write" : "collect";
+      console.error(`[rem run] ${id} failed at ${stage}:`, message);
       await markRunFailed(id, stage, message, { engine: opts.engine, model: opts.model, effort: opts.effort }).catch(() => {});
       emit(job, { type: "error", message, runId: id, stage });
     } finally {

@@ -1349,7 +1349,7 @@ function openJob(jobId, fallbackRunId) {
       if (e.state === "start") t0[e.stage] = performance.now();
       state.stages[e.stage] = { state: e.state, detail: e.detail, ms: e.state !== "start" && t0[e.stage] ? performance.now() - t0[e.stage] : undefined };
       renderStages();
-      if (e.stage === "write" && e.state === "start") { $("#status").textContent = "Writing the playbook…"; $("#log").hidden = true; }
+      if (e.stage === "write" && e.state === "start") { $("#status").textContent = "Writing the playbook…"; }
     } else if (e.type === "log") {
       if (e.msg.trim().startsWith("!")) appendLog(e.msg.trim(), true);
     } else if (e.type === "status") {
@@ -1422,6 +1422,7 @@ async function openRun(runId) {
     }
     renderStages();
     renderBundle(data.bundle);
+    (data.bundle?.sources || []).filter(s => s.status === "error").forEach(s => appendLog(`! ${s.source}: ${s.error || "failed"}`, true));
     renderDiffCard(data.diff);
     if (data.status === "failed") {
       showError(`${data.failedStage === "write" ? "Failed while writing report" : "Failed while collecting"}: ${data.errorMessage || "Unknown error"}`, runId);

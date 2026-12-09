@@ -248,6 +248,31 @@ export interface WriteOptions {
 
 const VALID_ID = /^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,80}$/;
 
+const ENGINE_LABELS: Record<EngineId, string> = {
+  "claude-code": "Claude Code",
+  codex: "Codex (ChatGPT)",
+  "anthropic-api": "Anthropic API",
+  none: "Evidence only",
+};
+
+function formatEngineError(engine: EngineId, raw: string, stderr = ""): Error {
+  const combined = [raw.trim(), stderr.trim()].filter(Boolean).join(" — ").slice(-600);
+  const label = ENGINE_LABELS[engine] ?? engine;
+  const lower = combined.toLowerCase();
+  let formatted: string;
+  if (engine === "codex" && lower.includes("workspace routing discovery failed")) {
+    formatted = `[${label} Auth] workspace routing discovery failed — refresh CODEX_AUTH_JSON from your working local ~/.codex/auth.json (or re-run codex login), or switch to Claude Code / Anthropic API.`;
+  } else if (/quota|insufficient_quota|credit balance|rate[_ ]?limit|too many requests|\b429\b|usage limit/i.test(combined)) {
+    formatted = `[${label} Quota / Rate Limit] ${combined}`;
+  } else if (/unauthoriz|invalid auth|invalid_api_key|authentication|oauth|token.*expired|non-ascii|\b401\b|\b403\b/i.test(combined)) {
+    formatted = `[${label} Auth] ${combined}`;
+  } else {
+    formatted = `[${label}] ${combined || "unknown engine failure"}`;
+  }
+  console.error("[rem engine]", formatted);
+  return new Error(formatted);
+}
+
 export async function writeReport(engine: EngineId, bundle: EvidenceBundle, opts: WriteOptions = {}): Promise<{ markdown: string; model?: string }> {
   // Model and effort names become CLI arguments: never let them look like flags.
   if (opts.model && !VALID_ID.test(opts.model)) throw new Error("Invalid model name");
@@ -255,8 +280,12 @@ export async function writeReport(engine: EngineId, bundle: EvidenceBundle, opts
   if (engine === "claude-code") return runClaudePrompt(systemPrompt(loadHarness()), userPrompt(bundle), opts);
   if (engine === "codex") return runCodexPrompt(systemPrompt(loadHarness()), userPrompt(bundle), opts);
   if (engine === "anthropic-api") {
-    const res = await synthesize(bundle, { model: opts.model, effort: opts.effort, onText: opts.onText });
-    return { markdown: res.markdown, model: res.model };
+    try {
+      const res = await synthesize(bundle, { model: opts.model, effort: opts.effort, onText: opts.onText });
+      return { markdown: res.markdown, model: res.model };
+    } catch (err) {
+      throw formatEngineError("anthropic-api", err instanceof Error ? err.message : String(err));
+    }
   }
   throw new Error(`Engine ${engine} does not write reports`);
 }
@@ -365,11 +394,11 @@ function runClaudePrompt(system: string, prompt: string, opts: WriteOptions = {}
         else final = m.result;
       }
     });
-    p.on("error", err => reject(err));
+    p.on("error", err => reject(formatEngineError("claude-code", err.message, stderr)));
     p.on("close", code => {
       const markdown = (final ?? text).trim();
-      if (error) reject(new Error(error));
-      else if (!markdown) reject(new Error(`Claude Code exited ${code} with no output${stderr ? `: ${stderr.trim().slice(-400)}` : ""}`));
+      if (error) reject(formatEngineError("claude-code", error, stderr));
+      else if (!markdown) reject(formatEngineError("claude-code", `exited ${code} with no output`, stderr));
       else resolve({ markdown, model });
     });
     p.stdin.end(prompt);
@@ -420,10 +449,10 @@ function runCodexPrompt(system: string, user: string, opts: WriteOptions = {}): 
         failure = m.error?.message ?? m.message ?? "Codex failed";
       }
     });
-    p.on("error", err => reject(err));
+    p.on("error", err => reject(formatEngineError("codex", err.message, stderr)));
     p.on("close", code => {
       if (last.trim()) resolve({ markdown: last.trim() });
-      else reject(new Error(failure ?? `Codex exited ${code} with no output${stderr ? `: ${stderr.trim().slice(-400)}` : ""}`));
+      else reject(formatEngineError("codex", failure ?? `exited ${code} with no output`, stderr));
     });
     p.stdin.end(prompt);
   });
