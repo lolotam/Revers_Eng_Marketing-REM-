@@ -1,6 +1,6 @@
 // Local web app: `rem web`. Binds to 127.0.0.1 only and rejects foreign
 // Host/Origin headers, because it can spawn the user's Claude Code / Codex.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readConfig, writeConfig } from "../config.js";
 import { detectEngines, writeReport, type EngineId } from "../engines.js";
@@ -107,17 +107,53 @@ async function readBody(req: IncomingMessage): Promise<any> {
   return raw ? JSON.parse(raw) : {};
 }
 
+function safeEqual(a: string, b: string): boolean {
+  const ha = createHash("sha256").update(a).digest();
+  const hb = createHash("sha256").update(b).digest();
+  return timingSafeEqual(ha, hb);
+}
+
+function authorized(req: IncomingMessage): boolean {
+  const pass = process.env.REM_WEB_PASSWORD;
+  if (!pass) return true;
+  const user = process.env.REM_WEB_USER || "admin";
+  const hdr = req.headers.authorization ?? "";
+  if (!hdr.startsWith("Basic ")) return false;
+  const decoded = Buffer.from(hdr.slice(6), "base64").toString("utf8");
+  const idx = decoded.indexOf(":");
+  if (idx < 0) return false;
+  return safeEqual(decoded.slice(0, idx), user) && safeEqual(decoded.slice(idx + 1), pass);
+}
+
 export function startWeb(port: number): Promise<string> {
-  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  const bindHost = process.env.REM_BIND_HOST || "127.0.0.1";
+  const extraHosts = (process.env.REM_ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map(s => s.trim().replace(/^https?:\/\//i, "").replace(/\/.*$/, "").toLowerCase())
+    .filter(Boolean);
+  const allowAnyHost = extraHosts.includes("*");
+  const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, ...extraHosts]);
   const server = createServer(async (req, res) => {
     try {
-      // DNS-rebinding / CSRF guard: only our own origin may talk to us.
-      if (!allowedHosts.has(req.headers.host ?? "")) return json(res, 403, { error: "forbidden host" });
-      const origin = req.headers.origin;
-      if (req.method !== "GET" && origin && !allowedHosts.has(origin.replace(/^https?:\/\//, ""))) return json(res, 403, { error: "forbidden origin" });
-
-      const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+      const url = new URL(req.url ?? "/", `http://${req.headers.host || `localhost:${port}`}`);
       const path = url.pathname;
+      if (req.method === "GET" && path === "/api/health") {
+        return json(res, 200, { ok: true, version: VERSION });
+      }
+
+      // DNS-rebinding / CSRF guard: only allowed hosts/origins may talk to us.
+      const host = (req.headers.host ?? "").toLowerCase();
+      if (!allowAnyHost && !allowedHosts.has(host)) return json(res, 403, { error: "forbidden host" });
+      const origin = req.headers.origin;
+      if (req.method !== "GET" && origin) {
+        const originHost = origin.replace(/^https?:\/\//i, "").replace(/\/.*$/, "").toLowerCase();
+        if (!allowAnyHost && !allowedHosts.has(originHost)) return json(res, 403, { error: "forbidden origin" });
+      }
+
+      if (!authorized(req)) {
+        res.writeHead(401, { "www-authenticate": 'Basic realm="REM"', "cache-control": "no-store" });
+        return res.end("Authentication required");
+      }
 
       if (req.method === "GET" && path === "/") {
         res.writeHead(200, {
@@ -182,6 +218,6 @@ export function startWeb(port: number): Promise<string> {
   });
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "127.0.0.1", () => resolve(`http://localhost:${port}`));
+    server.listen(port, bindHost, () => resolve(`http://${bindHost === "0.0.0.0" ? "0.0.0.0" : "localhost"}:${port}`));
   });
 }

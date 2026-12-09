@@ -1,0 +1,28 @@
+services:
+  rem:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${REM_PORT:-4321}:4321"
+    environment:
+      REM_PORT: "${REM_PORT:-4321}"
+      REM_BIND_HOST: "0.0.0.0"
+      REM_ALLOWED_HOSTS: "${REM_ALLOWED_HOSTS:-rem.walidmohamed.com}"
+      REM_CACHE_DIR: "/data/cache"
+      REM_CONFIG_DIR: "/data/config"
+      # Set these in Dokploy / Docker production environment (never commit secrets):
+      SCRAPECREATORS_API_KEY: "${SCRAPECREATORS_API_KEY:-}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      # Strongly recommended on a public domain so strangers cannot spend your credits:
+      REM_WEB_USER: "${REM_WEB_USER:-admin}"
+      REM_WEB_PASSWORD: "${REM_WEB_PASSWORD:-}"
+      # Optional:
+      REM_MODEL: "${REM_MODEL:-}"
+      REM_MAX_CREDITS: "${REM_MAX_CREDITS:-50}"
+    volumes:
+      - rem_data:/data
+
+volumes:
+  rem_data:
