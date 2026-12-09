@@ -200,8 +200,14 @@ async function startJob(body: { url: string; engine: EngineId; model?: string; e
   return job;
 }
 
-function startTranslateJob(runId: string, sourceMd: string, body: { engine?: EngineId; model?: string; effort?: string }): Job {
-  const job: Job = { id: randomUUID().slice(0, 8), runId, events: [], listeners: new Set(), done: false, abort: new AbortController() };
+function startTranslateJob(
+  runId: string,
+  sourceMd: string,
+  body: { engine?: EngineId; model?: string; effort?: string },
+  opts: { job?: Job; markRun?: boolean } = {},
+): Job {
+  const job: Job = opts.job ?? { id: randomUUID().slice(0, 8), runId, events: [], listeners: new Set(), done: false, abort: new AbortController() };
+  job.runId = runId;
   jobs.set(job.id, job);
   void (async () => {
     try {
@@ -214,13 +220,16 @@ function startTranslateJob(runId: string, sourceMd: string, body: { engine?: Eng
         onText: delta => emit(job, { type: "delta", text: delta, replace: body.engine === "codex" }),
       });
       await saveReportAr(runId, res.markdown);
+      if (opts.markRun) await markRunDone(runId, { engine: res.engine, model: body.model, effort: body.effort });
       emit(job, { type: "translated", markdown: res.markdown, engine: res.engine });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.error("[rem translate]", message);
+      if (opts.markRun) await markRunFailed(runId, "write", message, { engine: body.engine, model: body.model, effort: body.effort }).catch(() => {});
       emit(job, { type: "error", message });
     } finally {
       emit(job, { type: "done" });
+      if (activeJobsByRunId.get(runId) === job.id) activeJobsByRunId.delete(runId);
       setTimeout(() => jobs.delete(job.id), 30 * 60_000);
     }
   })();
@@ -236,6 +245,16 @@ async function startRetryJob(runId: string, body: { engine?: EngineId; model?: s
   const job: Job = { id: randomUUID().slice(0, 8), events: [], listeners: new Set(), done: false, abort: new AbortController() };
   jobs.set(job.id, job);
   await saveRun(bundle, { id: runId, status: "running", engine, model, effort });
+  // The English report is already saved and only the Arabic translation is missing:
+  // retry the translation instead of paying for the whole report again.
+  const saved = await loadReport(runId);
+  if (saved?.markdown && !saved.markdownAr && meta.failedStage !== "collect") {
+    activeJobsByRunId.set(runId, job.id);
+    job.runId = runId;
+    emit(job, { type: "report", markdown: saved.markdown, engine: saved.engine ?? engine, model: saved.model ?? model });
+    startTranslateJob(runId, saved.markdown, { engine, model, effort }, { job, markRun: true });
+    return job;
+  }
   runPipeline(job, runId, {
     url: bundle.target.input,
     engine,
@@ -254,11 +273,15 @@ function json(res: ServerResponse, status: number, data: unknown): void {
 }
 
 async function readBody(req: IncomingMessage): Promise<any> {
-  let raw = "";
+  const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > 1_000_000) throw new Error("body too large");
+    const buf = chunk as Buffer;
+    total += buf.length;
+    if (total > 1_000_000) throw new Error("body too large");
+    chunks.push(buf);
   }
+  const raw = Buffer.concat(chunks).toString("utf8");
   return raw ? JSON.parse(raw) : {};
 }
 
@@ -317,19 +340,24 @@ function parseCookies(req: IncomingMessage): Record<string, string> {
   return out;
 }
 
-function signSession(subject: string): string {
+/** Session key: the secret plus a hash of the password, so a password change invalidates every old session. */
+function sessionKey(): string {
+  return `${sessionSecret()}:${createHash("sha256").update(authConfig().password).digest("hex")}`;
+}
+
+export function signSession(subject: string): string {
   const payload = Buffer.from(JSON.stringify({ u: subject, exp: Date.now() + SESSION_TTL_MS })).toString("base64url");
-  const sig = createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+  const sig = createHmac("sha256", sessionKey()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 
-function verifySession(token: string | undefined, expectedUser: string): boolean {
+export function verifySession(token: string | undefined, expectedUser: string): boolean {
   if (!token) return false;
   const dot = token.indexOf(".");
   if (dot <= 0) return false;
   const payload = token.slice(0, dot);
   const sig = token.slice(dot + 1);
-  const expectedSig = createHmac("sha256", sessionSecret()).update(payload).digest("base64url");
+  const expectedSig = createHmac("sha256", sessionKey()).update(payload).digest("base64url");
   if (!safeEqual(sig, expectedSig)) return false;
   try {
     const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as { u?: string; exp?: number };
@@ -340,9 +368,16 @@ function verifySession(token: string | undefined, expectedUser: string): boolean
   }
 }
 
-function clientIp(req: IncomingMessage): string {
-  const fwd = req.headers["x-forwarded-for"];
-  if (typeof fwd === "string" && fwd.trim()) return fwd.split(",")[0]!.trim();
+export function clientIp(req: IncomingMessage): string {
+  // X-Forwarded-For is client-controlled: without a trusted proxy in front of us it is
+  // spoofable, so it would let anyone dodge the login rate limit.
+  if (process.env.REM_TRUST_PROXY === "true") {
+    const fwd = req.headers["x-forwarded-for"];
+    const raw = Array.isArray(fwd) ? fwd.join(",") : (fwd ?? "");
+    const chain = raw.split(",").map(s => s.trim()).filter(Boolean);
+    // Behind a proxy the last entry is the one our own proxy appended.
+    if (chain.length) return chain[chain.length - 1]!;
+  }
   return req.socket.remoteAddress ?? "unknown";
 }
 
@@ -398,7 +433,9 @@ const HTML_HEADERS = {
 
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="#171717"/><circle cx="16" cy="16" r="10.5" stroke="#ff4f00" stroke-opacity="0.34" stroke-width="1.5"/><circle cx="16" cy="16" r="6" stroke="#ff4f00" stroke-opacity="0.62" stroke-width="1.5"/><path d="M16 16L23.5 8.5" stroke="#ff4f00" stroke-width="2.1" stroke-linecap="round"/><circle cx="16" cy="16" r="2.2" fill="#ff4f00"/><circle cx="22.2" cy="9.8" r="2.1" fill="#ff6a24"/></svg>`;
 
-export function startWeb(port: number): Promise<string> {
+const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
+
+export async function startWeb(port: number): Promise<string> {
   const bindHost = process.env.REM_BIND_HOST || "127.0.0.1";
   const extraHosts = (process.env.REM_ALLOWED_HOSTS ?? "")
     .split(",")
@@ -406,6 +443,20 @@ export function startWeb(port: number): Promise<string> {
     .filter(Boolean);
   const allowAnyHost = extraHosts.includes("*");
   const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, ...extraHosts]);
+  const loopback = LOOPBACK_HOSTS.has(bindHost.toLowerCase());
+  // The web app can spawn the user's Claude Code / Codex, so it must never be
+  // reachable on the network without a password.
+  if (!loopback && !authConfig().enabled) {
+    if (process.env.REM_ALLOW_NO_AUTH !== "true") {
+      throw new Error(
+        `Refusing to bind ${bindHost} without login auth. Set REM_AUTH_PASSWORD (and REM_AUTH_EMAIL) to require a login, or set REM_ALLOW_NO_AUTH=true to run it unauthenticated on purpose.`,
+      );
+    }
+    console.warn(`[rem web] REM_ALLOW_NO_AUTH=true — ${bindHost} is reachable without a password.`);
+  }
+  if (!loopback && allowAnyHost) {
+    console.warn("[rem web] REM_ALLOWED_HOSTS contains '*' — the Host/Origin guard is disabled.");
+  }
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", `http://${req.headers.host || `localhost:${port}`}`);

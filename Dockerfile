@@ -27,7 +27,7 @@ ENV NODE_ENV=production \
     CODEX_HOME=/data/codex
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm install -g @anthropic-ai/claude-code @openai/codex && npm cache clean --force
+RUN npm ci --omit=dev && npm install -g @anthropic-ai/claude-code@2.1.337 @openai/codex@0.175.0 && npm cache clean --force
 
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/harness ./harness

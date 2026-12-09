@@ -18,7 +18,7 @@ REM (Reverse Engineer Marketing) collects public evidence of how a company acqui
 - `harness/` versioned analyst bundle (role, guardrails, template, lessons, playbooks). Listed in `manifest.json`; the loader fails if a file is missing and hashes the bundle into every report.
 - `evals/` recorded evidence fixtures + `run.ts`.
 - `src/engines.ts` report writers: Claude Code (`claude -p` stream-json), Codex (`codex exec --json`), Anthropic API. Subscription engines must never inherit API-key env vars.
-- `src/web/server.ts` + `web/index.html` local web app (`rem web`): no framework, SSE job events, 127.0.0.1 + Host/Origin guard. `src/runs.ts` stores runs for web + MCP.
+- `src/web/server.ts` + `web/index.html` local web app (`rem web`): no framework, SSE job events, 127.0.0.1 + Host/Origin guard. Docker deploy: `REM_BIND_HOST` (default `127.0.0.1`) + `REM_ALLOWED_HOSTS` (Host/Origin allowlist; `*` disables the guard and warns on a non-loopback bind). Login auth: `REM_AUTH_EMAIL`, `REM_AUTH_PASSWORD`, `REM_AUTH_SECRET` — a non-loopback bind without auth is refused unless `REM_ALLOW_NO_AUTH=true`, and changing the password invalidates existing sessions. `REM_TRUST_PROXY=true` makes the server read the client IP from the last `X-Forwarded-For` entry (needed behind a proxy; the header is spoofable otherwise). `src/runs.ts` stores runs for web + MCP.
 
 ## Changing the harness
 

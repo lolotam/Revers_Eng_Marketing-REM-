@@ -55,15 +55,21 @@ async function safeFetch(url: string, init: RequestInit & { signal: AbortSignal 
   throw new Error(`Too many redirects: ${url}`);
 }
 
-function curlFallback(url: string, timeoutMs: number, maxBytes: number): Promise<FetchedPage | null> {
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECT_HOPS = 5;
+const META_MARKER = Buffer.from("\n__REM_META__:", "utf8");
+
+/**
+ * One curl request that does NOT follow redirects. Returns the status, the content type,
+ * the redirect target and the raw body bytes — the body is decoded once, in one go, so
+ * multibyte text (Arabic) survives.
+ */
+function curlOnce(url: string, sec: number, maxBytes: number): Promise<{ status: number; contentType: string; redirectUrl: string; body: string } | null> {
   return new Promise(resolve => {
-    assertPublicUrl(url);
-    const sec = Math.max(5, Math.ceil(timeoutMs / 1000));
     const args = [
-      "-sSL",
+      "-sS",
       "--compressed",
       "--proto", "=http,https",
-      "--max-redirs", "5",
       "--max-time", String(sec),
       "-A", UA,
       "-H", "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
@@ -72,32 +78,72 @@ function curlFallback(url: string, timeoutMs: number, maxBytes: number): Promise
       "-H", "Sec-Fetch-Dest: document",
       "-H", "Sec-Fetch-Mode: navigate",
       "-H", "Sec-Fetch-Site: none",
-      "-w", "\n__REM_META__:%{http_code}\t%{url_effective}\t%{content_type}",
+      "-w", "\n__REM_META__:%{http_code}\t%{url_effective}\t%{content_type}\t%{redirect_url}",
       url,
     ];
-    let out = "";
+    const chunks: Buffer[] = [];
+    let kept = 0;
+    let total = 0;
+    let tail = Buffer.alloc(0);
     const p = spawn("curl", args, { stdio: ["ignore", "pipe", "ignore"] });
     p.stdout.on("data", (d: Buffer) => {
-      if (out.length < maxBytes + 4096) out += d.toString("utf8");
+      total += d.length;
+      const room = Math.max(0, maxBytes - kept);
+      if (room > 0) {
+        const head = d.subarray(0, room);
+        chunks.push(head);
+        kept += head.length;
+      }
+      // Keep the tail so the trailing meta line is always found, even for huge bodies.
+      tail = Buffer.concat([tail, d]).subarray(-4096);
     });
     p.on("error", () => resolve(null));
     p.on("close", code => {
-      const idx = out.lastIndexOf("\n__REM_META__:");
-      if (code !== 0 || idx < 0) return resolve(null);
-      const meta = out.slice(idx + 14).trim().split("\t");
-      const status = Number(meta[0] || 0);
-      const finalUrl = meta[1] || url;
-      const contentType = meta[2] || "";
-      try {
-        assertPublicUrl(finalUrl);
-      } catch {
-        return resolve(null);
-      }
-      let body = out.slice(0, idx);
-      if (body.length > maxBytes) body = body.slice(0, maxBytes);
-      resolve({ url, finalUrl, status, contentType, body });
+      if (code !== 0) return resolve(null);
+      // Split body from meta on the byte level: the body may be cut short, the meta never is.
+      const marker = tail.lastIndexOf(META_MARKER);
+      if (marker < 0) return resolve(null);
+      const markerAt = total - tail.length + marker;
+      const parts = tail.subarray(marker + META_MARKER.length).toString("utf8").trim().split("\t");
+      const buf = Buffer.concat(chunks);
+      resolve({
+        status: Number(parts[0] || 0),
+        contentType: parts[2] || "",
+        redirectUrl: parts[3] || "",
+        body: buf.subarray(0, Math.min(markerAt, buf.length)).toString("utf8"),
+      });
     });
   });
+}
+
+/** curl fallback that follows redirects by hand, so every hop is checked with assertPublicUrl. */
+export async function curlFallback(url: string, timeoutMs: number, maxBytes: number): Promise<FetchedPage | null> {
+  const sec = Math.max(5, Math.ceil(timeoutMs / 1000));
+  let current = url;
+  for (let hop = 0; hop <= MAX_REDIRECT_HOPS; hop++) {
+    assertPublicUrl(current);
+    const res = await curlOnce(current, sec, maxBytes);
+    if (!res) return null;
+    if (REDIRECT_STATUSES.has(res.status) && res.redirectUrl) {
+      let next: string;
+      try {
+        next = new URL(res.redirectUrl, current).toString();
+      } catch {
+        return null;
+      }
+      current = next;
+      continue;
+    }
+    const body = res.body;
+    return {
+      url,
+      finalUrl: current,
+      status: res.status,
+      contentType: res.contentType,
+      body: body.length > maxBytes ? body.slice(0, maxBytes) : body,
+    };
+  }
+  return null;
 }
 
 export async function fetchText(

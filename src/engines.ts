@@ -3,6 +3,7 @@
 // API key. API keys are stripped from their env so the subscription login wins.
 import Anthropic from "@anthropic-ai/sdk";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -118,14 +119,26 @@ function hydrateCodexAuth(): void {
     const json = raw.startsWith("{") ? raw : Buffer.from(raw, "base64").toString("utf8");
     JSON.parse(json);
     const dir = codexHome();
-    mkdirSync(dir, { recursive: true });
     const file = join(dir, "auth.json");
+    const hashFile = join(dir, ".rem-auth-hash");
+    const hash = createHash("sha256").update(json).digest("hex");
+    let lastHash = "";
+    try {
+      lastHash = readFileSync(hashFile, "utf8").trim();
+    } catch {
+      // nothing recorded yet
+    }
+    // Codex refreshes its own tokens in place: only write when the file is missing, or
+    // when the content we would write differs from the content we wrote last time.
+    if (existsSync(file) && lastHash === hash) return;
+    mkdirSync(dir, { recursive: true });
     writeFileSync(file, json, { mode: 0o600 });
     try {
       chmodSync(file, 0o600);
     } catch {
       // ignore on Windows
     }
+    writeFileSync(hashFile, hash, { mode: 0o600 });
   } catch {
     // ignore malformed CODEX_AUTH_JSON
   }
@@ -155,7 +168,8 @@ function resolveBin(name: string): { cmd: string; prefixArgs: string[]; shell?: 
       } catch {
         // fall through
       }
-      return { cmd: cmdFile, prefixArgs: [], shell: true };
+      // A .cmd shim would run the prompt through cmd.exe and mangle it.
+      throw new Error(`Cannot run ${name}: only a .cmd shim found at ${cmdFile}; install the native binary or fix PATH`);
     }
   }
   return { cmd: name, prefixArgs: [] };
@@ -228,7 +242,12 @@ export async function detectEngines(): Promise<EngineInfo[]> {
 
 function version(bin: string): Promise<string | null> {
   return new Promise(resolve => {
-    const resolved = resolveBin(bin);
+    let resolved: { cmd: string; prefixArgs: string[]; shell?: boolean };
+    try {
+      resolved = resolveBin(bin);
+    } catch {
+      return resolve(null); // unusable binary (e.g. a .cmd-only shim): treat as unavailable
+    }
     const p = spawn(resolved.cmd, [...resolved.prefixArgs, "--version"], { stdio: ["ignore", "pipe", "ignore"], shell: resolved.shell });
     let out = "";
     p.stdout.on("data", d => (out += d));
@@ -255,7 +274,7 @@ const ENGINE_LABELS: Record<EngineId, string> = {
   none: "Evidence only",
 };
 
-function formatEngineError(engine: EngineId, raw: string, stderr = ""): Error {
+export function formatEngineError(engine: EngineId, raw: string, stderr = ""): Error {
   const combined = [raw.trim(), stderr.trim()].filter(Boolean).join(" — ").slice(-600);
   const label = ENGINE_LABELS[engine] ?? engine;
   const lower = combined.toLowerCase();
@@ -324,12 +343,13 @@ export async function translateReport(
   opts.onStatus?.(`Translating with Anthropic (${apiModel})…`);
   const stream = client.messages.stream({
     model: apiModel,
-    max_tokens: 16_000,
+    max_tokens: 32_000,
     system: TRANSLATE_SYSTEM,
     messages: [{ role: "user", content: prompt }],
   });
   if (opts.onText) stream.on("text", opts.onText);
   const msg = await stream.finalMessage();
+  if (msg.stop_reason === "max_tokens") throw new Error("Arabic translation truncated (max_tokens)");
   const translated = msg.content
     .flatMap(b => (b.type === "text" ? [b.text] : []))
     .join("")

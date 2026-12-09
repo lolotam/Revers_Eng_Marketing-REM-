@@ -19,6 +19,10 @@ services:
       REM_AUTH_EMAIL: "${REM_AUTH_EMAIL:-}"
       REM_AUTH_PASSWORD: "${REM_AUTH_PASSWORD:-}"
       REM_AUTH_SECRET: "${REM_AUTH_SECRET:-}"
+      # Escape hatch only: allow a non-loopback bind with no password (not recommended):
+      REM_ALLOW_NO_AUTH: "${REM_ALLOW_NO_AUTH:-false}"
+      # Set true only behind a trusted proxy that rewrites X-Forwarded-For:
+      REM_TRUST_PROXY: "${REM_TRUST_PROXY:-false}"
       # Subscription CLIs inside Docker (optional — run `claude setup-token` / encode ~/.codex/auth.json):
       CLAUDE_CODE_OAUTH_TOKEN: "${CLAUDE_CODE_OAUTH_TOKEN:-}"
       CODEX_AUTH_JSON: "${CODEX_AUTH_JSON:-}"
