@@ -79,10 +79,10 @@ function initialBundle(input: string, handles?: Record<string, string>): Evidenc
 }
 
 function canSkipCollect(bundle: EvidenceBundle, failedStage?: string): boolean {
-  if (failedStage === "write" && bundle.evidence.length > 0) return true;
+  const hasErrors = bundle.sources?.some(s => s.status === "error") ?? false;
+  if (failedStage === "write" && bundle.evidence.length > 0 && !hasErrors) return true;
   if (!bundle.sources?.length || bundle.evidence.length === 0) return false;
   const hasWebsiteOrApp = bundle.sources.some(s => (s.source === "website" || s.source === "appstore") && s.status === "ok");
-  const hasErrors = bundle.sources.some(s => s.status === "error");
   return hasWebsiteOrApp && !hasErrors;
 }
 
@@ -396,6 +396,8 @@ const HTML_HEADERS = {
   "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src * data: blob:; media-src *; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 };
 
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="#171717"/><circle cx="16" cy="16" r="10.5" stroke="#ff4f00" stroke-opacity="0.34" stroke-width="1.5"/><circle cx="16" cy="16" r="6" stroke="#ff4f00" stroke-opacity="0.62" stroke-width="1.5"/><path d="M16 16L23.5 8.5" stroke="#ff4f00" stroke-width="2.1" stroke-linecap="round"/><circle cx="16" cy="16" r="2.2" fill="#ff4f00"/><circle cx="22.2" cy="9.8" r="2.1" fill="#ff6a24"/></svg>`;
+
 export function startWeb(port: number): Promise<string> {
   const bindHost = process.env.REM_BIND_HOST || "127.0.0.1";
   const extraHosts = (process.env.REM_ALLOWED_HOSTS ?? "")
@@ -410,6 +412,10 @@ export function startWeb(port: number): Promise<string> {
       const path = url.pathname;
       if (req.method === "GET" && path === "/api/health") {
         return json(res, 200, { ok: true, version: VERSION });
+      }
+      if (req.method === "GET" && (path === "/favicon.svg" || path === "/favicon.ico")) {
+        res.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "public, max-age=86400" });
+        return res.end(FAVICON_SVG);
       }
 
       // DNS-rebinding / CSRF guard: only allowed hosts/origins may talk to us.

@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -54,27 +55,83 @@ async function safeFetch(url: string, init: RequestInit & { signal: AbortSignal 
   throw new Error(`Too many redirects: ${url}`);
 }
 
+function curlFallback(url: string, timeoutMs: number, maxBytes: number): Promise<FetchedPage | null> {
+  return new Promise(resolve => {
+    assertPublicUrl(url);
+    const sec = Math.max(5, Math.ceil(timeoutMs / 1000));
+    const args = [
+      "-sSL",
+      "--compressed",
+      "--proto", "=http,https",
+      "--max-redirs", "5",
+      "--max-time", String(sec),
+      "-A", UA,
+      "-H", "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+      "-H", "Accept-Language: en-US,en;q=0.9,ar;q=0.8",
+      "-H", "Upgrade-Insecure-Requests: 1",
+      "-H", "Sec-Fetch-Dest: document",
+      "-H", "Sec-Fetch-Mode: navigate",
+      "-H", "Sec-Fetch-Site: none",
+      "-w", "\n__REM_META__:%{http_code}\t%{url_effective}\t%{content_type}",
+      url,
+    ];
+    let out = "";
+    const p = spawn("curl", args, { stdio: ["ignore", "pipe", "ignore"] });
+    p.stdout.on("data", (d: Buffer) => {
+      if (out.length < maxBytes + 4096) out += d.toString("utf8");
+    });
+    p.on("error", () => resolve(null));
+    p.on("close", code => {
+      const idx = out.lastIndexOf("\n__REM_META__:");
+      if (code !== 0 || idx < 0) return resolve(null);
+      const meta = out.slice(idx + 14).trim().split("\t");
+      const status = Number(meta[0] || 0);
+      const finalUrl = meta[1] || url;
+      const contentType = meta[2] || "";
+      try {
+        assertPublicUrl(finalUrl);
+      } catch {
+        return resolve(null);
+      }
+      let body = out.slice(0, idx);
+      if (body.length > maxBytes) body = body.slice(0, maxBytes);
+      resolve({ url, finalUrl, status, contentType, body });
+    });
+  });
+}
+
 export async function fetchText(
   url: string,
   opts: { timeoutMs?: number; headers?: Record<string, string>; maxBytes?: number } = {},
 ): Promise<FetchedPage> {
-  const res = await safeFetch(url, {
-    headers: {
-      "user-agent": UA,
-      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-      "accept-language": "en-US,en;q=0.9,ar;q=0.8",
-      "upgrade-insecure-requests": "1",
-      "sec-fetch-dest": "document",
-      "sec-fetch-mode": "navigate",
-      "sec-fetch-site": "none",
-      ...opts.headers,
-    },
-    signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
-  });
-  let body = await res.text();
+  const timeoutMs = opts.timeoutMs ?? 15_000;
   const max = opts.maxBytes ?? 3_000_000;
-  if (body.length > max) body = body.slice(0, max);
-  return { url, finalUrl: res.url || url, status: res.status, contentType: res.headers.get("content-type") ?? "", body };
+  try {
+    const res = await safeFetch(url, {
+      headers: {
+        "user-agent": UA,
+        accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "accept-language": "en-US,en;q=0.9,ar;q=0.8",
+        "upgrade-insecure-requests": "1",
+        "sec-fetch-dest": "document",
+        "sec-fetch-mode": "navigate",
+        "sec-fetch-site": "none",
+        ...opts.headers,
+      },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.status === 403 || res.status === 405 || res.status === 503) {
+      const viaCurl = await curlFallback(url, timeoutMs, max);
+      if (viaCurl && viaCurl.status > 0 && viaCurl.status < 400) return viaCurl;
+    }
+    let body = await res.text();
+    if (body.length > max) body = body.slice(0, max);
+    return { url, finalUrl: res.url || url, status: res.status, contentType: res.headers.get("content-type") ?? "", body };
+  } catch (err) {
+    const viaCurl = await curlFallback(url, timeoutMs, max).catch(() => null);
+    if (viaCurl && viaCurl.status > 0 && viaCurl.status < 400) return viaCurl;
+    throw err;
+  }
 }
 
 export async function fetchJson<T = unknown>(

@@ -15,10 +15,14 @@ export interface SynthesisResult {
  * Writes the strategy report from the evidence bundle with the harness as the
  * system prompt. The harness is stable across runs, so it is cached.
  */
+export function normalizeClaudeModel(model: string): string {
+  return /^claude-/i.test(model) ? model.trim().replace(/(\d)\.(\d)/g, "$1-$2") : model.trim();
+}
+
 export async function synthesize(bundle: EvidenceBundle, opts: { model?: string; effort?: string; onText?: (delta: string) => void } = {}): Promise<SynthesisResult> {
   const harness = loadHarness();
   const client = new Anthropic();
-  const model = opts.model ?? process.env.REM_ANTHROPIC_MODEL ?? process.env.REM_MODEL ?? DEFAULT_MODEL;
+  const model = normalizeClaudeModel(opts.model ?? process.env.REM_ANTHROPIC_MODEL ?? process.env.REM_MODEL ?? DEFAULT_MODEL);
   const effort = opts.effort ?? process.env.REM_ANTHROPIC_EFFORT ?? process.env.REM_EFFORT ?? DEFAULT_EFFORT;
 
   const stream = client.beta.messages.stream({

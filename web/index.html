@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>REM · Reverse Engineer Marketing</title>
+<title>WaleedRadar · Growth &amp; Ad Intelligence Studio</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -67,7 +68,7 @@ a { color: inherit; }
   border-bottom: 1px solid var(--border);
 }
 .logo { display: flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 650; }
-.logo-mark { width: 26px; height: 26px; border-radius: 8px; background: var(--text); color: var(--bg); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.logo-mark { width: 28px; height: 28px; flex: none; display: block; border-radius: 8px; box-shadow: 0 2px 6px rgba(255,79,0,.18); }
 .logo small { color: var(--muted); font-weight: 450; }
 .spacer { flex: 1; }
 .pill {
@@ -230,7 +231,7 @@ h1 { font-size: clamp(32px, 6vw, 52px); line-height: 1.04; letter-spacing: -1.6p
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; max-height: 220px; overflow: auto; white-space: pre-wrap;
 }
 .log .err { color: var(--warn); }
-.error { border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border)); color: var(--err); background: var(--surface); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; }
+#error { border: 1px solid color-mix(in srgb, var(--err) 40%, var(--border)); color: var(--err); background: var(--surface); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; }
 .skeleton { display: grid; gap: 10px; margin-top: 18px; }
 .skeleton i { height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2), var(--border), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
@@ -395,7 +396,7 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
 </head>
 <body>
 <header class="top">
-  <a class="logo" href="#/"><span class="logo-mark">RE</span> REM <small>Reverse Engineer Marketing</small></a>
+  <a class="logo" href="#/"><svg class="logo-mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#171717"/><circle cx="16" cy="16" r="10.5" stroke="#ff4f00" stroke-opacity="0.34" stroke-width="1.5"/><circle cx="16" cy="16" r="6" stroke="#ff4f00" stroke-opacity="0.62" stroke-width="1.5"/><path d="M16 16L23.5 8.5" stroke="#ff4f00" stroke-width="2.1" stroke-linecap="round"/><circle cx="16" cy="16" r="2.2" fill="#ff4f00"/><circle cx="22.2" cy="9.8" r="2.1" fill="#ff6a24"/></svg> WaleedRadar <small>Growth &amp; Ad Intelligence Studio</small></a>
   <span class="spacer"></span>
   <a class="pill" href="#/history" id="historyBtn">History</a>
   <button class="pill" id="keyPill" title="Scrape Creators key"><span class="dot" id="keyDot"></span><span id="keyLabel">Data key</span></button>
@@ -404,9 +405,9 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
 </header>
 
 <main id="home" class="home" hidden>
-  <div class="eyebrow"><b>●</b> Open source · runs on your machine</div>
+  <div class="eyebrow"><b>●</b> WaleedRadar · Growth &amp; Ad Intelligence Studio</div>
   <h1>Reverse engineer any company's marketing.</h1>
-  <p class="lede">Paste a website or app link. REM pulls their ads, organic social, SEO, founders and funnel, then writes the playbook with your Claude Code or Codex plan. Every claim links to its evidence.</p>
+  <p class="lede">Paste a website or app link. WaleedRadar pulls their ads, organic social, SEO, founders, pixels and funnel, then writes a bilingual English &amp; Arabic playbook. Every claim links to its evidence.</p>
   <form class="search" id="form" autocomplete="off">
     <input id="url" name="url" placeholder="linear.app, or an App Store / Google Play link" inputmode="url" autofocus>
     <button class="btn" id="go" type="submit">Reverse engineer</button>
@@ -819,7 +820,7 @@ function renderBundle(b) {
   $("#tabs").hidden = false;
   $("#contentCount").textContent = state.content.length ? String(state.content.length) : "";
   if (tab === "content") renderContent();
-  document.title = `${b.brand} · REM`;
+  document.title = `${b.brand} · WaleedRadar`;
   const rows = b.scorecard.filter(c => c.status !== "unknown" || c.strength > 0).sort((a, z) => z.strength - a.strength);
   $("#score").innerHTML = rows.map(c => `
     <button data-ids="${c.evidence.join(",")}" title="${esc(c.signal)}">
@@ -1274,7 +1275,7 @@ a { color: var(--accent); }
       </div>
     </div>
     <div class="meta-pills">
-      <span class="pill">${bi(`Engine: ${meta.engine || "REM"}`, `المحرك: ${meta.engine || "REM"}`)}</span>
+      <span class="pill">${bi(`Engine: ${meta.engine || "WaleedRadar"}`, `المحرك: ${meta.engine || "WaleedRadar"}`)}</span>
       ${meta.model ? `<span class="pill">${bi(`Model: ${meta.model}`, `النموذج: ${meta.model}`)}</span>` : ""}
       <span class="pill">${bi(`Evidence: ${evidence.length}`, `الأدلة: ${evidence.length}`)}</span>
       <span class="pill">${bi(`Unknowns: ${(bundle?.unknowns || []).length}`, `غير متوفر: ${(bundle?.unknowns || []).length}`)}</span>
@@ -1552,7 +1553,7 @@ function renderHistoryList() {
 }
 
 async function openHistory() {
-  document.title = "History · REM";
+  document.title = "History · WaleedRadar";
   $("#historyList").innerHTML = '<div class="empty">Loading saved scans…</div>';
   historyItems = await api("/api/runs?limit=500").catch(() => []);
   renderHistoryList();
@@ -1644,10 +1645,10 @@ function route() {
   else if (run && run[2] && state?.jobId === run[2]) { /* live job already attached */ }
   else if (run && run[2]) openJob(run[2], decodeURIComponent(run[1]));
   else if (run) openRun(decodeURIComponent(run[1]));
-  else { if (es) es.close(); document.title = "REM · Reverse Engineer Marketing"; renderRecent(); setTimeout(() => $("#url").focus(), 0); }
+  else { if (es) es.close(); document.title = "WaleedRadar · Growth & Ad Intelligence Studio"; renderRecent(); setTimeout(() => $("#url").focus(), 0); }
 }
 window.addEventListener("hashchange", route);
-refreshStatus().then(route).catch(err => { document.body.innerHTML = `<p style="padding:24px">Could not reach the REM server: ${esc(err.message)}</p>`; });
+refreshStatus().then(route).catch(err => { document.body.innerHTML = `<p style="padding:24px">Could not reach the WaleedRadar server: ${esc(err.message)}</p>`; });
 </script>
 </body>
 </html>

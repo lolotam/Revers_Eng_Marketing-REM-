@@ -81,16 +81,49 @@ export async function collectWebsite(ctx: Ctx): Promise<void> {
   if (utms.length)
     store.add({ source: "website", kind: "observation", title: `${utms.length} tagged links (utm/ref) on homepage`, url: finalUrl, data: utms });
 
-  // Tracking: page HTML + GTM containers (pixels are often only loaded via GTM).
+  // Tracking: page HTML + GTM containers + main SPA bundles (pixels/SDKs are often inside GTM or _app.js).
   let tags = detectTags(home.body);
   const gtmIds = tags.find(t => t.id === "gtm")?.ids ?? [];
-  const containers = await Promise.allSettled(
-    gtmIds.slice(0, 2).map(async id => {
-      const r = await fetchText(`https://www.googletagmanager.com/gtm.js?id=${id}`, { timeoutMs: 12_000 });
-      return r.status === 200 ? detectTags(r.body, id).filter(t => t.id !== "gtm") : [];
-    }),
+  const bundleUrls = [...home.body.matchAll(/<script[^>]*\bsrc=["']([^"']+\.js(?:\?[^"']*)?)["']/gi)]
+    .map(m => {
+      try {
+        return new URL(m[1]!, finalUrl).toString();
+      } catch {
+        return "";
+      }
+    })
+    .filter(u => u && (u.includes("/_app") || u.includes("/main") || u.includes("/app-") || u.includes("theme") || u.includes("scripts.js")))
+    .slice(0, 2);
+  const [containers, bundles] = await Promise.all([
+    Promise.allSettled(
+      gtmIds.slice(0, 2).map(async id => {
+        const r = await fetchText(`https://www.googletagmanager.com/gtm.js?id=${id}`, { timeoutMs: 12_000 });
+        return r.status === 200 ? detectTags(r.body, id) : [];
+      }),
+    ),
+    Promise.allSettled(
+      bundleUrls.map(async u => {
+        const r = await fetchText(u, { timeoutMs: 12_000, maxBytes: 2_500_000 });
+        return r.status === 200 ? detectTags(r.body, "bundle") : [];
+      }),
+    ),
+  ]);
+  const extraGtm = bundles.flatMap(b => (b.status === "fulfilled" ? b.value.find(t => t.id === "gtm")?.ids ?? [] : [])).filter(id => !gtmIds.includes(id));
+  if (extraGtm.length) {
+    gtmIds.push(...extraGtm);
+    const more = await Promise.allSettled(
+      extraGtm.slice(0, 2).map(async id => {
+        const r = await fetchText(`https://www.googletagmanager.com/gtm.js?id=${id}`, { timeoutMs: 12_000 });
+        return r.status === 200 ? detectTags(r.body, id) : [];
+      }),
+    );
+    containers.push(...more);
+  }
+  tags = mergeTags(
+    tags,
+    ...containers.flatMap(c => (c.status === "fulfilled" ? [c.value.filter(t => t.id !== "gtm")] : [])),
+    ...bundles.flatMap(b => (b.status === "fulfilled" ? [b.value] : [])),
   );
-  tags = mergeTags(tags, ...containers.flatMap(c => (c.status === "fulfilled" ? [c.value] : [])));
   addTracking(ctx, tags, finalUrl, gtmIds);
 
   // Key pages: pricing / about / affiliate / demo tell monetization + motion.

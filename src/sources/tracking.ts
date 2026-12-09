@@ -41,6 +41,8 @@ const SIGNATURES: Signature[] = [
   { id: "bing_uet", name: "Microsoft Ads UET", category: "ads_pixel", implies: "paid_microsoft", patterns: [/bat\.bing\.com\/bat\.js/i] },
   { id: "quora_pixel", name: "Quora Pixel", category: "ads_pixel", implies: "paid_quora", patterns: [/a\.quora\.com\/qevents\.js/i] },
   { id: "google_dv360", name: "Google Floodlight / DV360", category: "ads_pixel", implies: "paid_programmatic", patterns: [/fls\.doubleclick\.net/i, /\bDC-\d{6,10}\b/] },
+  { id: "criteo", name: "Criteo Retargeting", category: "ads_pixel", implies: "paid_programmatic", patterns: [/static\.criteo\.net|dynamic\.criteo\.com|\bcriteo_q\b/i] },
+  { id: "rtbhouse", name: "RTB House", category: "ads_pixel", implies: "paid_programmatic", patterns: [/creativecdn\.com/i] },
   { id: "apple_search_ads", name: "Apple Search Ads attribution", category: "attribution", implies: "paid_apple", patterns: [/searchads\.apple\.com/i] },
 
   // Tag managers (we also fetch GTM containers to see pixels hidden inside)
@@ -88,7 +90,8 @@ const SIGNATURES: Signature[] = [
   { id: "braze", name: "Braze", category: "email", implies: "lifecycle", patterns: [/js\.appboycdn\.com|sdk\.iad-\d+\.braze\.com/i] },
   { id: "iterable", name: "Iterable", category: "email", implies: "lifecycle", patterns: [/iterable\.com\/api|js\.iterable\.com/i] },
   { id: "moengage", name: "MoEngage", category: "email", implies: "lifecycle", patterns: [/cdn\.moengage\.com|sdk-\d+\.moengage\.com|\bMoengage\b/i] },
-  { id: "insider", name: "Insider", category: "email", implies: "lifecycle", patterns: [/\.api\.useinsider\.com|ins\.useinsider\.com/i] },
+  { id: "insider", name: "Insider", category: "email", implies: "lifecycle", patterns: [/\.api\.useinsider\.com|ins\.useinsider\.com|\buseinsider\b/i] },
+  { id: "clevertap", name: "CleverTap", category: "email", implies: "lifecycle", patterns: [/d2r1yp2w7bby2u\.cloudfront\.net|wzrkt\.com|\bclevertap\b/i] },
   { id: "onesignal", name: "OneSignal", category: "email", implies: "lifecycle", patterns: [/cdn\.onesignal\.com|OneSignalSDK/i] },
 
   // Chat

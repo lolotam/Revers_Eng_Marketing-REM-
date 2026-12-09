@@ -302,7 +302,7 @@ export function looksLikeName(s: string, brand = ""): boolean {
   if (t.length < 5 || t.length > 40 || /\d|@|\//.test(t)) return false;
   const words = t.split(/\s+/);
   if (words.length < 2 || words.length > 4) return false;
-  if (!words.every(w => /^[A-ZÀ-Ý][a-zà-ÿ'’.-]+$|^[A-Z]\.$|^(?:van|de|von|der|da|di|le|la|bin|al)$/.test(w))) return false;
+  if (!words.every(w => !w.endsWith("-") && (/^[A-ZÀ-Ý][a-zà-ÿ'’.]*(?:-[A-ZÀ-Ý]?[a-zà-ÿ'’.]+)*$/.test(w) || /^[A-Z]\.$/.test(w) || /^(?:van|de|von|der|da|di|le|la|bin|al)$/.test(w)))) return false;
   // Possessives and fragments ("AI's Teen" from "Cal AI's teen founder") are not names.
   if (words.some(w => /['’]s$/i.test(w) || (w.replace(/[^A-Za-zÀ-ÿ]/g, "").length < 2 && !/^[A-Z]\.$/.test(w)))) return false;
   if (words.some(w => NOT_NAME.has(w.toLowerCase().replace(/[.’']/g, "")))) return false;
@@ -310,7 +310,8 @@ export function looksLikeName(s: string, brand = ""): boolean {
   return !b || !t.toLowerCase().replace(/[^a-z0-9]/g, "").includes(b);
 }
 
-const NAME = "[A-ZÀ-Ý][a-zà-ÿ'’-]+(?: (?:[A-Z]\\.|[A-ZÀ-Ý][a-zà-ÿ'’-]+)){1,2}";
+const WORD_PART = "[A-ZÀ-Ý][a-zà-ÿ'’]+(?:-[A-ZÀ-Ý]?[a-zà-ÿ'’]+)*";
+const NAME = `${WORD_PART}(?: (?:[A-Z]\\.|${WORD_PART})){1,2}`;
 const ROLE = "(?:[Cc]o-?[Ff]ounder|[Ff]ounder|CEO|CTO|Chief Executive Officer)(?:\\s*(?:&|and|,|/)\\s*(?:CEO|CTO|COO|CPO|President|Chief [A-Z][a-z]+ Officer))?";
 
 /** Founder names in free text ("founded by A and B", "A, Co-founder & CEO"). */

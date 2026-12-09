@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { DEFAULT_EFFORT, DEFAULT_MODEL, synthesize, userPrompt } from "./analyze/synthesize.js";
+import { DEFAULT_EFFORT, DEFAULT_MODEL, normalizeClaudeModel, synthesize, userPrompt } from "./analyze/synthesize.js";
 import { loadHarness, systemPrompt } from "./harness.js";
 import type { EvidenceBundle } from "./index.js";
 
@@ -174,11 +174,11 @@ export async function detectEngines(): Promise<EngineInfo[]> {
     existsSync(join(claudeHome(), ".credentials.json"));
   const codexAuthed = existsSync(join(codexHome(), "auth.json"));
 
-  const claudeDefaultModel = process.env.REM_CLAUDE_MODEL || process.env.REM_MODEL || DEFAULT_MODEL;
+  const claudeDefaultModel = normalizeClaudeModel(process.env.REM_CLAUDE_MODEL || process.env.REM_MODEL || DEFAULT_MODEL);
   const claudeDefaultEffort = process.env.REM_CLAUDE_EFFORT || process.env.REM_EFFORT || DEFAULT_EFFORT;
   const codexDefaultModel = process.env.REM_CODEX_MODEL || codexModels[0]?.id || "gpt-6.2-sol";
   const codexDefaultEffort = process.env.REM_CODEX_EFFORT || "high";
-  const apiDefaultModel = process.env.REM_ANTHROPIC_MODEL || process.env.REM_MODEL || DEFAULT_MODEL;
+  const apiDefaultModel = normalizeClaudeModel(process.env.REM_ANTHROPIC_MODEL || process.env.REM_MODEL || DEFAULT_MODEL);
   const apiDefaultEffort = process.env.REM_ANTHROPIC_EFFORT || process.env.REM_EFFORT || DEFAULT_EFFORT;
 
   return [
@@ -320,7 +320,7 @@ export async function translateReport(
     return { markdown: res.markdown, engine: "codex" };
   }
   const client = new Anthropic();
-  const apiModel = model ?? process.env.REM_ANTHROPIC_MODEL ?? process.env.REM_MODEL ?? DEFAULT_MODEL;
+  const apiModel = normalizeClaudeModel(model ?? process.env.REM_ANTHROPIC_MODEL ?? process.env.REM_MODEL ?? DEFAULT_MODEL);
   opts.onStatus?.(`Translating with Anthropic (${apiModel})…`);
   const stream = client.messages.stream({
     model: apiModel,
@@ -363,7 +363,8 @@ function runClaudePrompt(system: string, prompt: string, opts: WriteOptions = {}
     "--setting-sources", "project",
     "--system-prompt", system,
   ];
-  const model = opts.model ?? process.env.REM_CLAUDE_MODEL ?? process.env.REM_MODEL;
+  const rawModel = opts.model ?? process.env.REM_CLAUDE_MODEL ?? process.env.REM_MODEL;
+  const model = rawModel ? normalizeClaudeModel(rawModel) : undefined;
   const effort = opts.effort ?? process.env.REM_CLAUDE_EFFORT ?? process.env.REM_EFFORT;
   if (model && VALID_ID.test(model)) args.push("--model", model);
   if (effort && VALID_ID.test(effort)) args.push("--effort", effort);

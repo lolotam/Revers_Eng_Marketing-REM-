@@ -4,7 +4,8 @@ export const LOGIN_PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · REM</title>
+<title>Sign in · WaleedRadar</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -54,7 +55,7 @@ body {
   box-shadow: var(--shadow);
 }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; margin-bottom: 18px; }
-.mark { width: 28px; height: 28px; border-radius: 8px; background: var(--text); color: var(--bg); display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.mark { width: 30px; height: 30px; flex: none; display: block; }
 h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -0.5px; }
 p { margin: 0 0 22px; color: var(--muted); font-size: 14px; }
 label { display: block; font-size: 13px; font-weight: 550; margin-bottom: 6px; }
@@ -82,7 +83,7 @@ button:disabled { opacity: .5; cursor: default; }
 </head>
 <body>
 <main class="card">
-  <div class="brand"><span class="mark">RE</span> REM · Private Workspace</div>
+  <div class="brand"><svg class="mark" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="#171717"/><circle cx="16" cy="16" r="10.5" stroke="#ff4f00" stroke-opacity="0.34" stroke-width="1.5"/><circle cx="16" cy="16" r="6" stroke="#ff4f00" stroke-opacity="0.62" stroke-width="1.5"/><path d="M16 16L23.5 8.5" stroke="#ff4f00" stroke-width="2.1" stroke-linecap="round"/><circle cx="16" cy="16" r="2.2" fill="#ff4f00"/><circle cx="22.2" cy="9.8" r="2.1" fill="#ff6a24"/></svg> WaleedRadar · Private Studio</div>
   <h1>Sign in</h1>
   <p>Enter your credentials to access saved marketing reports and run new teardowns.</p>
   <div class="err" id="err"></div>
