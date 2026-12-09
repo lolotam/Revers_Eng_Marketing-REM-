@@ -59,7 +59,16 @@ export async function fetchText(
   opts: { timeoutMs?: number; headers?: Record<string, string>; maxBytes?: number } = {},
 ): Promise<FetchedPage> {
   const res = await safeFetch(url, {
-    headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml,application/xml,*/*;q=0.8", ...opts.headers },
+    headers: {
+      "user-agent": UA,
+      accept: "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+      "accept-language": "en-US,en;q=0.9,ar;q=0.8",
+      "upgrade-insecure-requests": "1",
+      "sec-fetch-dest": "document",
+      "sec-fetch-mode": "navigate",
+      "sec-fetch-site": "none",
+      ...opts.headers,
+    },
     signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
   });
   let body = await res.text();

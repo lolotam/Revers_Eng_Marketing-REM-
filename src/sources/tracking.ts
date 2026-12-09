@@ -37,7 +37,7 @@ const SIGNATURES: Signature[] = [
   { id: "x_pixel", name: "X (Twitter) Pixel", category: "ads_pixel", implies: "paid_x", patterns: [/static\.ads-twitter\.com\/uwt\.js/i, /twq\(\s*['"](config|init)['"]/], idPattern: /twq\(\s*['"](?:config|init)['"]\s*,\s*['"]([a-z0-9]{4,10})['"]/gi },
   { id: "reddit_pixel", name: "Reddit Pixel", category: "ads_pixel", implies: "paid_reddit", patterns: [/redditstatic\.com\/ads\/pixel\.js/i, /rdt\(\s*['"]init['"]/], idPattern: /rdt\(\s*['"]init['"]\s*,\s*['"]([at]2_[a-z0-9]+)['"]/gi },
   { id: "pinterest_tag", name: "Pinterest Tag", category: "ads_pixel", implies: "paid_pinterest", patterns: [/s\.pinimg\.com\/ct\/core\.js/i, /pintrk\(\s*['"]load['"]/], idPattern: /pintrk\(\s*['"]load['"]\s*,\s*['"](\d{8,16})['"]/g },
-  { id: "snap_pixel", name: "Snap Pixel", category: "ads_pixel", implies: "paid_snapchat", patterns: [/sc-static\.net\/scevent\.min\.js/i, /snaptr\(\s*['"]init['"]/] },
+  { id: "snap_pixel", name: "Snap Pixel", category: "ads_pixel", implies: "paid_snapchat", patterns: [/sc-static\.net\/scevent\.min\.js/i, /snaptr\(\s*['"]init['"]/], idPattern: /snaptr\(\s*['"]init['"]\s*,\s*['"]([0-9a-f-]{20,40})['"]/gi },
   { id: "bing_uet", name: "Microsoft Ads UET", category: "ads_pixel", implies: "paid_microsoft", patterns: [/bat\.bing\.com\/bat\.js/i] },
   { id: "quora_pixel", name: "Quora Pixel", category: "ads_pixel", implies: "paid_quora", patterns: [/a\.quora\.com\/qevents\.js/i] },
   { id: "google_dv360", name: "Google Floodlight / DV360", category: "ads_pixel", implies: "paid_programmatic", patterns: [/fls\.doubleclick\.net/i, /\bDC-\d{6,10}\b/] },
@@ -49,7 +49,8 @@ const SIGNATURES: Signature[] = [
   { id: "rudderstack", name: "RudderStack", category: "tag_manager", patterns: [/cdn\.rudderlabs\.com/i] },
 
   // Analytics
-  { id: "ga4", name: "Google Analytics 4", category: "analytics", patterns: [/googletagmanager\.com\/gtag\/js\?id=G-/i, /gtag\(\s*['"]config['"]\s*,\s*['"]G-/], idPattern: /\b(G-[A-Z0-9]{6,12})\b/g },
+  { id: "ga4", name: "Google Analytics 4", category: "analytics", patterns: [/googletagmanager\.com\/gtag\/js\?id=G-/i, /gtag\(\s*['"]config['"]\s*,\s*['"]G-/, /['"]G-[A-Z0-9]{8,12}['"]/], idPattern: /\b(G-[A-Z0-9]{6,12})\b/g },
+  { id: "ua", name: "Google Universal Analytics", category: "analytics", patterns: [/\bUA-\d{4,12}-\d{1,4}\b/], idPattern: /\b(UA-\d{4,12}-\d{1,4})\b/g },
   { id: "posthog", name: "PostHog", category: "analytics", patterns: [/posthog\.init\(/, /[a-z]+\.i\.posthog\.com/i, /app\.posthog\.com/i] },
   { id: "amplitude", name: "Amplitude", category: "analytics", patterns: [/cdn\.amplitude\.com/i, /amplitude\.getInstance\(/] },
   { id: "mixpanel", name: "Mixpanel", category: "analytics", patterns: [/cdn\.mxpnl\.com/i, /mixpanel\.init\(/] },
@@ -86,6 +87,9 @@ const SIGNATURES: Signature[] = [
   { id: "loops", name: "Loops", category: "email", implies: "lifecycle", patterns: [/app\.loops\.so/i] },
   { id: "braze", name: "Braze", category: "email", implies: "lifecycle", patterns: [/js\.appboycdn\.com|sdk\.iad-\d+\.braze\.com/i] },
   { id: "iterable", name: "Iterable", category: "email", implies: "lifecycle", patterns: [/iterable\.com\/api|js\.iterable\.com/i] },
+  { id: "moengage", name: "MoEngage", category: "email", implies: "lifecycle", patterns: [/cdn\.moengage\.com|sdk-\d+\.moengage\.com|\bMoengage\b/i] },
+  { id: "insider", name: "Insider", category: "email", implies: "lifecycle", patterns: [/\.api\.useinsider\.com|ins\.useinsider\.com/i] },
+  { id: "onesignal", name: "OneSignal", category: "email", implies: "lifecycle", patterns: [/cdn\.onesignal\.com|OneSignalSDK/i] },
 
   // Chat
   { id: "intercom", name: "Intercom", category: "chat", patterns: [/widget\.intercom\.io|js\.intercomcdn\.com/i] },
@@ -126,8 +130,11 @@ const SIGNATURES: Signature[] = [
   { id: "paddle", name: "Paddle", category: "payments", patterns: [/cdn\.paddle\.com/i] },
   { id: "lemonsqueezy", name: "Lemon Squeezy", category: "payments", patterns: [/lemonsqueezy\.com/i] },
   { id: "shopify", name: "Shopify", category: "payments", patterns: [/cdn\.shopify\.com/i] },
+  { id: "tabby", name: "Tabby (BNPL)", category: "payments", patterns: [/checkout\.tabby\.ai|widgets\.tabby\.ai/i] },
+  { id: "tamara", name: "Tamara (BNPL)", category: "payments", patterns: [/cdn\.tamara\.co/i] },
 
   // Site builder
+  { id: "magento", name: "Magento / Adobe Commerce", category: "site_builder", patterns: [/mage\/requirejs|Magento_Ui|x-magento-init/i] },
   { id: "webflow", name: "Webflow", category: "site_builder", patterns: [/data-wf-site|assets\.website-files\.com|cdn\.prod\.website-files\.com/i] },
   { id: "framer", name: "Framer", category: "site_builder", patterns: [/framerusercontent\.com|framer\.com\/m\//i] },
   { id: "wordpress", name: "WordPress", category: "site_builder", patterns: [/\/wp-content\//i] },
