@@ -15,9 +15,10 @@ services:
       # Set these in Dokploy / Docker production environment (never commit secrets):
       SCRAPECREATORS_API_KEY: "${SCRAPECREATORS_API_KEY:-}"
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
-      # Strongly recommended on a public domain so strangers cannot spend your credits:
-      REM_WEB_USER: "${REM_WEB_USER:-admin}"
-      REM_WEB_PASSWORD: "${REM_WEB_PASSWORD:-}"
+      # Strongly recommended on a public domain so only you can log in and access reports:
+      REM_AUTH_EMAIL: "${REM_AUTH_EMAIL:-}"
+      REM_AUTH_PASSWORD: "${REM_AUTH_PASSWORD:-}"
+      REM_AUTH_SECRET: "${REM_AUTH_SECRET:-}"
       # Optional:
       REM_MODEL: "${REM_MODEL:-}"
       REM_MAX_CREDITS: "${REM_MAX_CREDITS:-50}"

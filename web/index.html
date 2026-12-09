@@ -323,6 +323,7 @@ dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
   <a class="logo" href="#/"><span class="logo-mark">RE</span> REM <small>Reverse Engineer Marketing</small></a>
   <span class="spacer"></span>
   <button class="pill" id="keyPill" title="Scrape Creators key"><span class="dot" id="keyDot"></span><span id="keyLabel">Data key</span></button>
+  <button class="pill" id="logoutBtn" hidden>Sign out</button>
   <a class="pill" href="https://github.com/dansugc/reverse-engineer-marketing" target="_blank" rel="noreferrer">GitHub</a>
   <a class="pill cta-pill" href="https://dansugc.com/?utm_source=rem&utm_medium=app&utm_campaign=topbar" target="_blank" rel="noreferrer">Get UGC ads ↗</a>
 </header>
@@ -465,6 +466,10 @@ function logoEl(urls, name, cls = "logo-img") {
 
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { "content-type": "application/json", ...(opts.headers || {}) } });
+  if (res.status === 401) {
+    location.replace("/login");
+    throw new Error("Authentication required");
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
@@ -476,8 +481,14 @@ async function refreshStatus() {
   $("#keyDot").classList.toggle("on", set);
   $("#keyLabel").textContent = set ? "Data key on" : "Add data key";
   $("#keyBanner").hidden = set;
+  $("#logoutBtn").hidden = !status.auth?.enabled;
   renderEngines();
 }
+
+$("#logoutBtn").addEventListener("click", async () => {
+  await fetch("/api/auth/logout", { method: "POST" });
+  location.replace("/login");
+});
 
 function renderEngines() {
   const saved = load("rem.engine");

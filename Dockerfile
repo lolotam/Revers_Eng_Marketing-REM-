@@ -38,4 +38,4 @@ VOLUME ["/data"]
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + (process.env.REM_PORT || 4321) + '/api/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"
 
-CMD ["node", "dist/cli.js", "web", "--no-open"]
+CMD ["node", "--disable-warning=ExperimentalWarning", "dist/cli.js", "web", "--no-open"]
