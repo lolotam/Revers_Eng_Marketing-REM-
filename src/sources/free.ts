@@ -8,8 +8,29 @@ import { pageFacts } from "./html.js";
 export async function collectWayback(ctx: Ctx): Promise<void> {
   const { target, store } = ctx;
   if (!target.domain) throw new Error("no domain");
-  const cdx = `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(target.domain)}&output=json&fl=timestamp,statuscode&filter=statuscode:200&collapse=timestamp:6&limit=400`;
-  const { status, json } = await fetchJson<string[][]>(cdx, { timeoutMs: 25_000 });
+  // Huge domains (amazon.com) make a full-history CDX query slow: try full history once,
+  // then fall back to the last 6 years. A timeout is an Unknown, never "no snapshots".
+  const base = `https://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(target.domain)}&output=json&fl=timestamp,statuscode&filter=statuscode:200&collapse=timestamp:6&limit=400`;
+  const recentFrom = String(new Date().getUTCFullYear() - 6);
+  let status = 0;
+  let json: string[][] | null = null;
+  let lastError = "";
+  for (const [url, timeoutMs] of [[base, 30_000], [`${base}&from=${recentFrom}`, 45_000]] as const) {
+    try {
+      ({ status, json } = await fetchJson<string[][]>(url, { timeoutMs }));
+      if (status === 200 && json) break;
+    } catch (err) {
+      lastError = err instanceof Error && /abort|timeout/i.test(`${err.name} ${err.message}`) ? "timed out" : String(err instanceof Error ? err.message : err);
+    }
+  }
+  if (!json && lastError) {
+    store.unknown({
+      channel: "positioning_history",
+      reason: `Wayback Machine ${lastError} — homepage history not checked`,
+      manualCheck: `https://web.archive.org/web/*/${target.domain}`,
+    });
+    return;
+  }
   const rows = (json ?? []).slice(1).map(r => r[0]!).filter(Boolean);
   if (!rows.length) {
     store.unknown({
